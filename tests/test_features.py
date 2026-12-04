@@ -169,6 +169,59 @@ class Images(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
+class Narration(unittest.TestCase):
+    ON = Config.from_dict({"remove_narration": True})
+
+    def test_anthropic_removes_short_text_next_to_tool_calls_only(self):
+        long_text = "I found the root cause: " + "details " * 80
+        body = {"messages": [
+            {"role": "user", "content": "fix it"},
+            {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "hmm", "signature": "sig"},
+                {"type": "text", "text": "Let me run the tests."},
+                {"type": "tool_use", "id": "t1", "name": "bash", "input": {"command": "npm test"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "1 failed"}]},
+            {"role": "assistant", "content": [
+                {"type": "text", "text": long_text},
+                {"type": "tool_use", "id": "t2", "name": "read", "input": {"path": "a.ts"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "code"}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "Done, fixed."}]}]}
+        res = trim_request(body, self.ON)
+        m = res.body["messages"]
+        self.assertEqual([b["type"] for b in m[1]["content"]], ["thinking", "tool_use"])  # thinking kept
+        self.assertEqual(m[3]["content"][0]["text"], long_text)                          # long text kept
+        self.assertEqual(m[5]["content"], [{"type": "text", "text": "Done, fixed."}])     # final answer kept
+        self.assertEqual(res.narration_removed, 1)
+        self.assertLess(res.tokens_after, res.tokens_before)
+
+    def test_openai_chat(self):
+        body = {"messages": [
+            {"role": "assistant", "content": "Checking the file now.",
+             "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "data"},
+            {"role": "assistant", "content": "All good."}]}
+        res = trim_request(body, self.ON)
+        self.assertIsNone(res.body["messages"][0]["content"])
+        self.assertEqual(res.body["messages"][2]["content"], "All good.")
+
+    def test_openai_responses(self):
+        body = {"input": [
+            {"type": "message", "role": "user", "content": "hi"},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Let me look."}]},
+            {"type": "function_call", "call_id": "c1", "name": "read", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c1", "output": "x"},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Answer."}]}]}
+        res = trim_request(body, self.ON)
+        self.assertEqual([i["type"] for i in res.body["input"]],
+                         ["message", "function_call", "function_call_output", "message"])
+        self.assertEqual(res.narration_removed, 1)
+
+    def test_off_by_default_except_aggressive(self):
+        self.assertFalse(Config.from_level("balanced").remove_narration)
+        self.assertTrue(Config.from_level("aggressive").remove_narration)
+
+
+# --------------------------------------------------------------------------- #
 class _FakeAPI(BaseHTTPRequestHandler):
     calls = 0
 

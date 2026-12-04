@@ -22,6 +22,9 @@ FEATURES = [
     ("diff_similar_tool_results", "Send only changes for re-reads",
      "If an output is almost the same as an earlier one (file re-read after a small edit, tests re-run), "
      "only the changed lines are sent as a diff (full conversations only).", True),
+    ("remove_narration", "Remove AI progress messages",
+     "Short texts the AI writes while working (\u201cLet me run the tests\u2026\u201d) are removed from the history "
+     "when the same message also calls a tool. Final answers are always kept.", False),
     ("near_duplicates", "Collapse similar lines",
      "Runs of 5+ lines that differ only by numbers keep first 2 + last line. Lossy: can hide data rows.", False),
     ("max_tool_tokens", "Cap very long outputs",
@@ -91,6 +94,7 @@ def analyze(text: str, cfg: Config) -> dict:
         extra = {"tool_results_trimmed": result.tool_results_trimmed,
                  "duplicates_removed": result.duplicates_removed,
                  "diffs_applied": result.diffs_applied, "images_shrunk": result.images_shrunk,
+                 "narration_removed": result.narration_removed,
                  "input_preview": json.dumps(describe_images(body), indent=2, ensure_ascii=False),
                  "messages": len(body.get("messages") or body.get("input") or [])}
     else:

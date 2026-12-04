@@ -262,6 +262,9 @@ function renderFeatures() {
     if (f.key === "max_tool_tokens") {
       div.innerHTML += `<div class="extra">Limit per output <input type="number" id="cap" min="50" step="500"> tokens</div>`;
     }
+    if (f.key === "remove_narration") {
+      div.innerHTML += `<div class="extra">Only messages shorter than <input type="number" id="narrChars" min="20" step="50"> characters</div>`;
+    }
     if (f.key === "shrink_images") {
       div.innerHTML += `<div class="extra">Max size <input type="number" id="imgPx" min="64" step="64"> px (long edge)</div>`;
       if (!meta.pillow) div.innerHTML += `<div class="warnline">Needs Pillow: run <code>pip3 install pillow</code>, then restart.</div>`;
@@ -328,6 +331,7 @@ function getSettings() {
   s.keep_recent_messages = Number($("#keepRecent").value) || 8;
   s.old_tool_tokens = Number($("#oldTokens").value) || 800;
   s.max_image_px = Number($("#imgPx").value) || 1024;
+  s.narration_max_chars = Number($("#narrChars").value) || 400;
   return s;
 }
 
@@ -338,6 +342,7 @@ function applySettings(s) {
   $("#keepRecent").value = s.keep_recent_messages || 8;
   $("#oldTokens").value = s.old_tool_tokens || 800;
   $("#imgPx").value = s.max_image_px || 1024;
+  $("#narrChars").value = s.narration_max_chars || 400;
 }
 
 function markPreset() {
@@ -348,7 +353,8 @@ function markPreset() {
       if (f.key === "max_tool_tokens") return (p.max_tool_tokens || null) === (cur.max_tool_tokens || null);
       return !!p[f.key] === !!cur[f.key];
     }) && (!cur.shrink_old_tool_results || (p.keep_recent_messages === cur.keep_recent_messages && p.old_tool_tokens === cur.old_tool_tokens))
-      && (!cur.shrink_images || p.max_image_px === cur.max_image_px);
+      && (!cur.shrink_images || p.max_image_px === cur.max_image_px)
+      && (!cur.remove_narration || p.narration_max_chars === cur.narration_max_chars);
     if (same) { match = name; break; }
   }
   document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("active", b.dataset.preset === match));

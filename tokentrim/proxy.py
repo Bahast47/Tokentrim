@@ -54,7 +54,8 @@ def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit
     line = f"[tokentrim] {path}"
     if res:
         line += (f"  ~{before:,} -> ~{after:,} tokens (-{res.percent:.1f}%, {res.tool_results_trimmed} trimmed, "
-                 f"{res.duplicates_removed} dupes, {res.diffs_applied} diffs, {res.images_shrunk} images)")
+                 f"{res.duplicates_removed} dupes, {res.diffs_applied} diffs, {res.images_shrunk} images, "
+                 f"{res.narration_removed} narration)")
     if cache_hit:
         line += "  [local cache hit: no API call]"
     elif usage:

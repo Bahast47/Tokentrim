@@ -1,8 +1,9 @@
 """Trim whole LLM API request bodies (Anthropic Messages, OpenAI Chat & Responses).
 
-Only *tool outputs* and *images* are touched. System prompts, user text, assistant
-text, tool calls and thinking blocks are left exactly as they are, so the model
-still sees every instruction and every decision it made.
+Only *tool outputs*, *images* and (if enabled) *short AI progress messages* next to
+tool calls are touched. System prompts, user text, final answers, tool calls and
+thinking blocks are left exactly as they are, so the model still sees every
+instruction and every decision it made.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ class TrimResult:
     duplicates_removed: int = 0
     diffs_applied: int = 0
     images_shrunk: int = 0
+    narration_removed: int = 0
 
     @property
     def saved(self) -> int:
@@ -226,6 +228,52 @@ def _shrink_images(obj, max_px: int) -> int:
     return count
 
 
+def _remove_narration(body: dict, max_chars: int) -> int:
+    """Remove short assistant texts that sit next to a tool call ("Let me run the tests...").
+
+    Only messages that also call a tool are touched, so final answers always stay.
+    Thinking blocks and the tool calls themselves are never changed.
+    """
+    removed = 0
+
+    def short(text) -> bool:
+        return isinstance(text, str) and len(text.strip()) <= max_chars
+
+    msgs = body.get("messages")
+    if isinstance(msgs, list):
+        for msg in msgs:
+            if not isinstance(msg, dict) or msg.get("role") != "assistant":
+                continue
+            content = msg.get("content")
+            if isinstance(content, list):                                   # Anthropic
+                if not any(isinstance(b, dict) and b.get("type") == "tool_use" for b in content):
+                    continue
+                kept = [b for b in content
+                        if not (isinstance(b, dict) and b.get("type") == "text" and short(b.get("text")))]
+                removed += len(content) - len(kept)
+                msg["content"] = kept
+            elif msg.get("tool_calls") and isinstance(content, str) and content.strip() and short(content):
+                msg["content"] = None                                       # OpenAI chat
+                removed += 1
+
+    items = body.get("input")
+    if isinstance(items, list):                                             # OpenAI responses
+        kept_items = []
+        for i, item in enumerate(items):
+            nxt = items[i + 1] if i + 1 < len(items) else None
+            if (isinstance(item, dict) and item.get("type") == "message" and item.get("role") == "assistant"
+                    and isinstance(nxt, dict) and nxt.get("type") == "function_call"):
+                parts = item.get("content")
+                text = parts if isinstance(parts, str) else "".join(
+                    p.get("text", "") for p in parts or [] if isinstance(p, dict))
+                if short(text):
+                    removed += 1
+                    continue
+            kept_items.append(item)
+        body["input"] = kept_items
+    return removed
+
+
 def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
     cfg = cfg or Config.from_level("balanced")
     body = copy.deepcopy(body)
@@ -258,4 +306,6 @@ def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
     if cfg.shrink_images:
         images = _shrink_images([body.get("messages"), body.get("input")], cfg.max_image_px)
 
-    return TrimResult(body, before, count_request_tokens(body), st.trimmed, st.dupes, st.diffs, images)
+    narration = _remove_narration(body, cfg.narration_max_chars) if cfg.remove_narration else 0
+
+    return TrimResult(body, before, count_request_tokens(body), st.trimmed, st.dupes, st.diffs, images, narration)

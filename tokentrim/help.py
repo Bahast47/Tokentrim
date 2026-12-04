@@ -25,8 +25,10 @@ def _image(width: int, height: int) -> dict:
 
 def _conversation(question, calls, answer: "str | None" = None) -> dict:
     msgs = [{"role": "user", "content": question}]
-    for i, (tool, args, output) in enumerate(calls, 1):
-        msgs.append({"role": "assistant", "content": [
+    for i, call in enumerate(calls, 1):
+        tool, args, output = call[:3]
+        said = [{"type": "text", "text": call[3]}] if len(call) > 3 else []   # optional AI narration
+        msgs.append({"role": "assistant", "content": said + [
             {"type": "tool_use", "id": f"call_{i}", "name": tool, "input": args}]})
         msgs.append({"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": f"call_{i}", "content": output}]})
@@ -273,6 +275,47 @@ HELP = {
                  ("read", {"path": "src/orders.ts"}, _ORDERS_V1),
                  ("edit", {"path": "src/orders.ts"}, "Edit applied: 1 replacement"),
                  ("read", {"path": "src/orders.ts"}, _ORDERS_V2)])},
+        ],
+    },
+    "remove_narration": {
+        "details": "While an AI agent works, it often writes short status messages before each tool call: "
+                   "\u201cLet me check the tests\u201d, \u201cNow I'll read the config file\u201d. They are useful to watch "
+                   "live, but afterwards they're just history, and the agent re-sends that history on every step. "
+                   "This removes short texts (under the set length) from AI messages that also call a tool. "
+                   "The tool call itself shows what the AI did. Final answers, which have no tool call, are always kept.",
+        "tip": "Slightly lossy: a status message can occasionally contain a small finding (\u201cthe bug is in "
+               "auth.ts, let me open it\u201d). Longer texts are kept for that reason. This saves *input* tokens "
+               "on later steps. The AI still writes the messages once.",
+        "examples": [
+            {"kind": "simple", "title": "Planning a picnic",
+             "caption": "The assistant narrates every lookup. The lookups and the final answer stay, "
+                        "the running commentary goes.",
+             "conversation": _conversation("Is Saturday good for a picnic in Frognerparken?", [
+                 ("weather", {"day": "Saturday"}, "Sunny, 21\u00b0C, light breeze",
+                  "Sure! Let me check the weather forecast for Saturday first."),
+                 ("events", {"place": "Frognerparken"}, "Saturday: open-air concert 14:00\u201316:00",
+                  "Great, the weather looks nice. Now let me see if anything is happening in the park."),
+                 ("opening_hours", {"place": "Frognerparken"}, "Open 24 hours",
+                  "There's a concert, which could be fun. Finally, let me double-check the opening hours.")],
+                 "Yes! Saturday looks great: sunny and 21\u00b0C, the park is open all day, and there's even a "
+                 "free concert from 14:00 to 16:00.")},
+            {"kind": "technical", "title": "Coding agent fixing a test",
+             "caption": "A typical agent loop: a short status line before every tool call. The tool calls, their "
+                        "results and the final summary are untouched.",
+             "conversation": _conversation("Fix the failing discount test", [
+                 ("bash", {"command": "npm test -- discount"}, "\u2717 applies 10% discount\n  expected 90 to be 100",
+                  "I'll start by running the failing test to see the error."),
+                 ("grep", {"pattern": "discount", "path": "src/"}, "src/orders.ts:11\nsrc/coupons.ts:4",
+                  "The test expects 100 but gets 90. Let me search for where the discount is applied."),
+                 ("read", {"path": "src/orders.ts", "lines": "8-14"},
+                  "11:   return Math.round(subtotal * (1 - discount) * 100) / 100",
+                  "Found two places. Let me look at orders.ts around line 11."),
+                 ("edit", {"path": "src/orders.ts"}, "Edit applied: 1 replacement",
+                  "The discount is applied twice. I'll remove the extra multiplication."),
+                 ("bash", {"command": "npm test -- discount"}, "\u2713 applies 10% discount",
+                  "Now let me re-run the test to confirm the fix.")],
+                 "Fixed: the discount was applied twice (once in coupons.ts and again in orderTotal). "
+                 "I removed the duplicate in src/orders.ts and the test passes.")},
         ],
     },
     "near_duplicates": {

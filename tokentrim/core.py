@@ -41,6 +41,8 @@ class Config:
     dedupe_tool_results: bool = True
     diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
     # lossy
+    remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
+    narration_max_chars: int = 400
     shrink_images: bool = False            # downscale screenshots/photos (needs Pillow)
     max_image_px: int = 1024               # long edge after shrinking
     near_duplicates: bool = False          # collapse runs of lines differing only by numbers
@@ -64,7 +66,7 @@ class Config:
             opts.update(max_tool_tokens=12000, diff_similar_tool_results=True)
         elif level == "aggressive":
             opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True,
-                        diff_similar_tool_results=True, shrink_images=True)
+                        diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
 
