@@ -67,6 +67,8 @@
   td.barcell { width: 40%; }
   .mini { height: 8px; background: var(--good); border-radius: 4px; min-width: 2px; transition: width .3s; }
   tr.off td { color: var(--muted); opacity: .6; }
+  tr.total td { border-top: 2px solid var(--text); font-weight: 700; padding-top: 9px; }
+  tr.total .mini { height: 10px; }
   .cost { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 6px; }
   .cost .stat .v { font-size: 20px; }
   .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -364,6 +366,11 @@ function render(d, text) {
       <td class="barcell">${s.enabled ? `<div class="mini" style="width:${w}%"></div>` : "off"}</td>
       <td class="num">${s.enabled ? "−" + fmt(s.saved) : "–"}</td><td class="num">${s.enabled ? pct + "%" : ""}</td></tr>`;
   });
+  const on = d.steps.filter((s) => s.enabled).length;
+  const totalW = d.tokens_before ? Math.max(0, 100 * d.saved / d.tokens_before) : 0;
+  rows.push(`<tr class="total"><td>Total <span class="muted">(${on} of ${d.steps.length} settings on)</span></td>
+    <td class="barcell"><div class="mini" style="width:${totalW}%"></div></td>
+    <td class="num">−${fmt(d.saved)}</td><td class="num">${d.percent.toFixed(1)}%</td></tr>`);
   $("#breakdown").innerHTML = rows.join("");
 
   if (text !== undefined) {
