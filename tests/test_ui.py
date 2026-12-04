@@ -6,8 +6,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-_TMP = tempfile.mkdtemp()
-os.environ["TOKENTRIM_HOME"] = _TMP  # must be set before importing settings
+os.environ.setdefault("TOKENTRIM_HOME", tempfile.mkdtemp())  # never touch the real ~/.tokentrim
 
 from tokentrim import Config  # noqa: E402
 from tokentrim import settings  # noqa: E402

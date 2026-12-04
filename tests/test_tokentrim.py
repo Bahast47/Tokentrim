@@ -1,5 +1,9 @@
 import json
+import os
+import tempfile
 import unittest
+
+os.environ.setdefault("TOKENTRIM_HOME", tempfile.mkdtemp())  # never touch the real ~/.tokentrim
 
 from tokentrim import Config, estimate_tokens, trim_request, trim_text
 from tokentrim.core import collapse_repeats, minify_json, normalize_whitespace, strip_ansi, truncate_middle
@@ -108,7 +112,7 @@ class RequestTrimming(unittest.TestCase):
         body = _anthropic_body(15, big)
         for i, m in enumerate(body["messages"][2::2]):  # make every output distinct
             m["content"][0]["content"] = big + f"\nrun {i}"
-        res = trim_request(body, Config.from_level("aggressive"))
+        res = trim_request(body, Config.from_level("aggressive", diff_similar_tool_results=False))
         sizes = [estimate_tokens(m["content"][0]["content"]) for m in res.body["messages"][2::2]]
         self.assertLess(sizes[0], 1000)          # old -> shrunk
         self.assertGreater(sizes[-1], 4000)      # recent -> only capped at max_tool_tokens

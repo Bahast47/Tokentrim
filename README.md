@@ -17,6 +17,9 @@ instructions, the user's messages or the model's own reasoning**. The goal is to
 of input tokens **with the same task success rate**, and to measure that claim rather than assume it.
 
 - **Deterministic trimming** keeps provider prompt caching working, so it adds to the caching discount instead of cancelling it.
+- **Diff instead of re-read:** when the agent re-reads a file after a small edit, only the changed lines are sent.
+- **Screenshot shrinking:** large images are scaled down. Image cost depends on pixels, not on file size.
+- **Real numbers:** the proxy reads the token usage the API reports (input, cache reads/writes, output) and shows the real cost and cache-hit rate.
 - **Three levels:** `safe` (lossless), `balanced` (caps huge outputs but keeps head, tail and error lines) and `aggressive`.
 - **Dashboard** shows tokens and money saved per user, session and day.
 - **Quality guard** is an evaluation harness that replays real agent tasks with and without TokenTrim and compares the results.
@@ -24,20 +27,21 @@ of input tokens **with the same task success rate**, and to measure that claim r
 ## Features
 | Must have | Should have | Nice to have |
 |---|---|---|
-| Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, smart truncation) | Docker image, published by CI/CD to GitHub Container Registry | **AI summarisation** of old tool outputs (LLM via Anthropic/OpenAI API or local Ollama) |
-| Proxy for Anthropic + OpenAI APIs, with streaming | Web dashboard for savings statistics | **LLM-as-judge** quality check of trimmed and untrimmed runs |
+| Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, diff re-reads, smart truncation) | Docker image, published by CI/CD to GitHub Container Registry | **AI summarisation** of old tool outputs (LLM via Anthropic/OpenAI API or local Ollama) |
+| Proxy for Anthropic + OpenAI APIs, with streaming | Real usage tracking from API responses (cache hits, cost) in the dashboard | **LLM-as-judge** quality check of trimmed and untrimmed runs |
 | CLI (`trim`, `run`, `proxy`, `stats`, `ui`) + settings UI with live savings overview | Stats stored in SQLite | Per-tool rule configuration (YAML) |
-| Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success) | OpenCode / VS Code plugin |
-| Documentation | Request/latency logging and a health endpoint | Publish as a PyPI package |
+| Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success), with a local response cache for free replays | OpenCode / VS Code plugin |
+| Documentation | Screenshot/image shrinking | Publish as a PyPI package |
+| | Request/latency logging and a health endpoint | |
 
 ## Technical details
 ```
  AI agent ──HTTP──▶ TokenTrim proxy (Docker / local) ──HTTPS──▶ Anthropic / OpenAI API
                          │  trim engine (Python)
-                         ├──▶ SQLite (usage stats) ──▶ Dashboard (FastAPI + HTMX)
+                         ├──▶ usage stats (tokens reported by the API) ──▶ Settings & savings UI
                          └──▶ structured logs (latency, errors)
 ```
-- **Language:** Python 3.9+, standard library core (no dependencies). FastAPI for the dashboard.
+- **Language:** Python 3.9+, standard library core (no dependencies). Optional: Pillow for image shrinking.
 - **AI inside the app:** a small, cheap LLM (Anthropic/OpenAI API, or a local model via Ollama) summarises old tool outputs. An LLM judge scores answer quality in the evaluation harness.
 - **Runs locally:** one Docker container (proxy + dashboard), SQLite for stats. No cloud account is needed; API keys stay on the user's machine.
 - **DevOps:** Git and GitHub, feature branches + pull requests with review, GitHub Actions (tests on every PR, build and publish the Docker image to GitHub Container Registry on `main`), GitHub Projects Kanban board.
@@ -54,6 +58,7 @@ Progress and ownership are tracked on the Kanban board (issues labelled `must` /
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
 
 ## Status
-A working prototype exists: trimming engine, proxy, CLI, a settings UI (`tokentrim ui`) where each
-trimming rule is a checkbox and the token and cost savings update live, and 27 passing unit tests.
+A working prototype exists: trimming engine (10 rules), proxy with real usage tracking and an optional
+local response cache, CLI, and a settings UI (`tokentrim ui`) with a checkbox per rule, live savings,
+real usage/cost, and a simple and a technical example per rule. 45 unit tests.
 Run `python3 -m unittest discover -s tests`.

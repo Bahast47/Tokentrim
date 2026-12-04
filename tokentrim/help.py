@@ -10,7 +10,8 @@ import json
 
 from .analyze import _ALL_OFF, FEATURES
 from .core import Config, estimate_tokens, trim_text
-from .messages import count_request_tokens, trim_request
+from .images import png_b64, tokens_for_b64
+from .messages import trim_request
 
 E = "\x1b"
 
@@ -18,7 +19,11 @@ E = "\x1b"
 # --------------------------------------------------------------------------- #
 # helpers to build small agent conversations
 # --------------------------------------------------------------------------- #
-def _conversation(question: str, calls, answer: "str | None" = None) -> dict:
+def _image(width: int, height: int) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": png_b64(width, height)}}
+
+
+def _conversation(question, calls, answer: "str | None" = None) -> dict:
     msgs = [{"role": "user", "content": question}]
     for i, (tool, args, output) in enumerate(calls, 1):
         msgs.append({"role": "assistant", "content": [
@@ -30,9 +35,23 @@ def _conversation(question: str, calls, answer: "str | None" = None) -> dict:
     return {"messages": msgs}
 
 
+def _image_note(block: dict) -> str:
+    tokens, size = tokens_for_b64(block["source"]["data"])
+    return f"[image {size[0]}\u00d7{size[1]} px \u2248 {tokens:,} tokens]" if size else "[image]"
+
+
 def _transcript(body: dict) -> str:
     """Readable view of a conversation (instead of raw JSON)."""
     out = []
+
+    def result_text(content) -> str:
+        if isinstance(content, str):
+            return content
+        parts = []
+        for c in content:
+            parts.append(_image_note(c) if c.get("type") == "image" else c.get("text", ""))
+        return "\n".join(parts)
+
     for m in body["messages"]:
         content = m["content"]
         if isinstance(content, str):
@@ -41,12 +60,14 @@ def _transcript(body: dict) -> str:
         for b in content:
             if b.get("type") == "text":
                 out.append(f"{m['role'].upper()}: {b['text']}")
+            elif b.get("type") == "image":
+                out.append(f"{m['role'].upper()} attaches {_image_note(b)}")
             elif b.get("type") == "tool_use":
                 args = ", ".join(f"{k}={v!r}" for k, v in b["input"].items())
                 out.append(f"AGENT calls {b['name']}({args})")
             elif b.get("type") == "tool_result":
-                body_text = b["content"] if isinstance(b["content"], str) else json.dumps(b["content"])
-                out.append("  └ result:\n" + "\n".join("      " + l for l in body_text.split("\n")))
+                body_text = result_text(b["content"])
+                out.append("  \u2514 result:\n" + "\n".join("      " + l for l in body_text.split("\n")))
     return "\n".join(out)
 
 
@@ -88,6 +109,34 @@ def _test_run(n: int, failing: bool) -> str:
         lines += [" ✓ src/cart/discount.test.ts (1 test) 4ms", "", " Tests  37 passed (37)"]
     return "\n".join(lines)
 
+
+_RECIPE = ["Pancakes (serves 4)", "", "Ingredients:", "- 3 eggs", "- 6 dl milk", "- 3 dl flour", "- 1 tbsp sugar",
+           "- 1/2 tsp salt", "- 2 tbsp melted butter", "", "Method:", "1. Whisk eggs and half of the milk.",
+           "2. Add flour, sugar and salt, whisk until smooth.", "3. Add the rest of the milk and the butter.",
+           "4. Let the batter rest for 20 minutes.", "5. Heat a frying pan on medium-high heat.",
+           "6. Melt a little butter in the pan.", "7. Pour in a thin layer of batter and tilt the pan.",
+           "8. Fry until golden, about 1 minute per side.", "9. Keep the pancakes warm under a towel.",
+           "10. Serve with jam, berries and a little sugar.", "",
+           "Tips:", "- The batter keeps for a day in the fridge.", "- Add cardamom for a Norwegian twist.",
+           "- Leftover pancakes can be frozen."]
+_RECIPE_V2 = list(_RECIPE)
+_RECIPE_V2[5] = "- 5 dl oat milk"
+
+_ORDERS_V1 = _ORDERS_TS + """
+
+export function applyCoupon(total: number, code: string): number {
+  const coupons: Record<string, number> = { SPRING10: 0.1, VIP20: 0.2, WELCOME5: 0.05 }
+  const rate = coupons[code.toUpperCase()] ?? 0
+  return Math.round(total * (1 - rate) * 100) / 100
+}
+
+export function shippingCost(total: number, country: string): number {
+  if (total >= 500) return 0
+  return country === 'NO' ? 49 : 99
+}"""
+_ORDERS_V2 = _ORDERS_V1.replace("return Math.round(subtotal * (1 - discount) * 100) / 100",
+                                "const discounted = subtotal - subtotal * discount\n"
+                                "  return Math.round(discounted * 100) / 100")
 
 _STEPS = [f"Day {d}: everything went fine" for d in range(1, 31)]
 _STEPS[16] = "Day 17: ERROR - the car broke down on the motorway"
@@ -201,6 +250,31 @@ HELP = {
                  ("read", {"path": "src/orders.ts"}, _ORDERS_TS)])},
         ],
     },
+    "diff_similar_tool_results": {
+        "details": "After an edit, agents usually read the file again or re-run the tests. Most of the new "
+                   "output is the same as before. Instead of sending everything again, only the changed lines "
+                   "are sent as a unified diff (- = earlier, + = now) together with a pointer to the earlier "
+                   "output. The earlier output stays untouched, so prompt caching keeps working.",
+        "tip": "No information is lost: the full text can be rebuilt from the earlier output plus the diff. "
+               "Only used when the diff is clearly smaller than the output. Only for full conversations.",
+        "examples": [
+            {"kind": "simple", "title": "A recipe with one change",
+             "caption": "The assistant reads the recipe, changes the milk to oat milk, and reads it again. "
+                        "The second time, only the changed line is sent.",
+             "settings": {"diff_min_chars": 0},
+             "conversation": _conversation("Make the pancake recipe dairy-free", [
+                 ("read_file", {"path": "pancakes.txt"}, "\n".join(_RECIPE)),
+                 ("edit_file", {"path": "pancakes.txt", "replace": "6 dl milk", "with": "5 dl oat milk"}, "ok"),
+                 ("read_file", {"path": "pancakes.txt"}, "\n".join(_RECIPE_V2))])},
+            {"kind": "technical", "title": "Re-reading a file after an edit",
+             "caption": "A coding agent reads orders.ts, edits two lines, and reads it again to check the result. "
+                        "Only the edited lines travel the second time.",
+             "conversation": _conversation("Fix the rounding bug in orderTotal", [
+                 ("read", {"path": "src/orders.ts"}, _ORDERS_V1),
+                 ("edit", {"path": "src/orders.ts"}, "Edit applied: 1 replacement"),
+                 ("read", {"path": "src/orders.ts"}, _ORDERS_V2)])},
+        ],
+    },
     "near_duplicates": {
         "details": "Collapses runs of 5+ lines that are identical except for their numbers, such as progress "
                    "counters or training logs. It keeps the first two lines and the last one and says how "
@@ -266,6 +340,30 @@ HELP = {
                  ("bash", {"command": "npm test"}, _test_run(2, True)),
                  ("bash", {"command": "npm test"}, _test_run(3, True)),
                  ("bash", {"command": "npm test"}, _test_run(4, False))])},
+        ],
+    },
+    "shrink_images": {
+        "details": "Models are charged for images by their number of pixels: roughly width \u00d7 height / 750 "
+                   "tokens, up to about 1,600 tokens per image after the API's own downscaling. A full-screen "
+                   "screenshot almost always hits that maximum. Scaling large images down to a set size "
+                   "(e.g. 1024 px on the long edge) cuts the cost per image, and agents re-send every "
+                   "screenshot on every following step.",
+        "tip": "Lossy: very small text in a screenshot can become hard to read. 1024 px is usually fine for "
+               "web pages and UIs. Use 1568 px to keep more detail. Needs Pillow (pip install pillow).",
+        "examples": [
+            {"kind": "simple", "title": "A holiday photo",
+             "caption": "A 12-megapixel phone photo attached to a question. The model does not need every "
+                        "pixel to say what's in the picture.",
+             "conversation": {"messages": [{"role": "user", "content": [
+                 _image(4000, 3000), {"type": "text", "text": "Where do you think this photo was taken?"}]}]}},
+            {"kind": "technical", "title": "Browser screenshots from a testing agent",
+             "caption": "A UI-testing agent takes two Retina screenshots (2880\u00d71800). Each one is "
+                        "re-sent on every later step.",
+             "conversation": _conversation("Check that the checkout page looks right", [
+                 ("screenshot", {"url": "http://localhost:3000/cart"},
+                  [_image(2880, 1800), {"type": "text", "text": "Screenshot of /cart"}]),
+                 ("screenshot", {"url": "http://localhost:3000/checkout"},
+                  [_image(2880, 1800), {"type": "text", "text": "Screenshot of /checkout"}])])},
         ],
     },
 }

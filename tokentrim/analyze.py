@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from .core import Config, estimate_tokens, trim_text
-from .messages import count_request_tokens, trim_request
+from .messages import count_request_tokens, describe_images, trim_request
 
 # (config key, label, description, lossless?)
 FEATURES = [
@@ -19,6 +19,9 @@ FEATURES = [
     ("dedupe_tool_results", "Remove duplicate tool outputs",
      "If the agent gets the exact same output twice, the later copy is replaced by a reference "
      "(full conversations only).", True),
+    ("diff_similar_tool_results", "Send only changes for re-reads",
+     "If an output is almost the same as an earlier one (file re-read after a small edit, tests re-run), "
+     "only the changed lines are sent as a diff (full conversations only).", True),
     ("near_duplicates", "Collapse similar lines",
      "Runs of 5+ lines that differ only by numbers keep first 2 + last line. Lossy: can hide data rows.", False),
     ("max_tool_tokens", "Cap very long outputs",
@@ -26,9 +29,13 @@ FEATURES = [
     ("shrink_old_tool_results", "Shrink old history",
      "Tool outputs far back in the conversation are cut down to a small size "
      "(full conversations only).", False),
+    ("shrink_images", "Shrink screenshots & images",
+     "Large images are scaled down so their long edge is at most the set size. Image cost depends on "
+     "pixels, so this saves up to ~50% per screenshot (full conversations only).", False),
 ]
 
 _ALL_OFF = {key: (None if key == "max_tool_tokens" else False) for key, *_ in FEATURES}
+_ALL_OFF["shrink_images"] = False
 
 def parse_request(text: str):
     """Return an API request dict if the text is a conversation JSON, else None."""
@@ -80,9 +87,11 @@ def analyze(text: str, cfg: Config) -> dict:
         steps.append({"key": key, "label": label, "enabled": enabled, "saved": saved, "lossless": lossless})
 
     if mode == "conversation":
-        output = json.dumps(result.body, indent=2, ensure_ascii=False)
+        output = json.dumps(describe_images(result.body), indent=2, ensure_ascii=False)
         extra = {"tool_results_trimmed": result.tool_results_trimmed,
                  "duplicates_removed": result.duplicates_removed,
+                 "diffs_applied": result.diffs_applied, "images_shrunk": result.images_shrunk,
+                 "input_preview": json.dumps(describe_images(body), indent=2, ensure_ascii=False),
                  "messages": len(body.get("messages") or body.get("input") or [])}
     else:
         output = result

@@ -7,12 +7,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import settings
 from .analyze import FEATURES, analyze
 from .help import feature_help
+from .images import have_pillow
 from .core import LEVELS, Config
 from .samples import SAMPLES
 
@@ -62,6 +64,7 @@ class UIHandler(BaseHTTPRequestHandler):
                 "presets": {lvl: Config.from_level(lvl).to_dict() for lvl in LEVELS},
                 "saved": saved.to_dict() if saved else None,
                 "samples": [{"id": k, "name": v[0]} for k, v in SAMPLES.items()],
+                "pillow": have_pillow(),
             })
         elif path.startswith("/api/samples/"):
             sample = SAMPLES.get(path.rsplit("/", 1)[-1])
@@ -99,6 +102,7 @@ def make_server(port: int = 8790, host: str = "127.0.0.1") -> ThreadingHTTPServe
 
 def serve(port: int = 8790, host: str = "127.0.0.1", open_browser: bool = True) -> None:
     server = make_server(port, host)
+    threading.Thread(target=feature_help, daemon=True).start()  # prepare help examples in the background
     url = f"http://{host}:{server.server_port}"
     sys.stderr.write(f"[tokentrim] UI running at {url}  (Ctrl+C to stop)\n")
     if open_browser:

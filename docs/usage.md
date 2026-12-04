@@ -34,7 +34,10 @@ tokentrim ui                                         # opens http://127.0.0.1:87
 # 1. Proxy: trims every request your agent sends (Anthropic, OpenAI chat & responses)
 tokentrim proxy --upstream https://api.anthropic.com --port 8787   # uses the settings saved in the UI
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787     # then start your agent
-tokentrim stats                                      # total savings so far
+tokentrim stats                                      # savings + real usage reported by the API
+
+# Local response cache (benchmarks/tests only): identical requests are answered from disk
+tokentrim proxy --cache ./replay-cache
 
 # OpenAI-compatible:
 tokentrim proxy --upstream https://api.openai.com --port 8788

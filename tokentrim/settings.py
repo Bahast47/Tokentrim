@@ -50,22 +50,39 @@ class LiveConfig:
 
 
 def read_stats(last: int = 20) -> dict:
-    n = before = after = 0
+    """Totals from the proxy log: estimated trimming savings + real usage reported by the API."""
+    n = before = after = cache_hits = with_usage = 0
+    usage = {"input": 0, "cache_read": 0, "cache_write": 0, "output": 0}
+    models: "dict[str, int]" = {}
     recent = []
     try:
         with open(STATS_FILE, encoding="utf-8") as f:
             for line in f:
                 try:
                     r = json.loads(line)
-                    n += 1
-                    before += int(r["before"])
-                    after += int(r["after"])
+                    b, a = int(r["before"]), int(r["after"])
                 except (ValueError, KeyError, TypeError):
                     continue
+                n += 1
+                before += b
+                after += a
+                if r.get("local_cache_hit"):
+                    cache_hits += 1
+                u = r.get("usage")
+                if isinstance(u, dict):
+                    with_usage += 1
+                    for k in usage:
+                        usage[k] += int(u.get(k, 0) or 0)
+                if r.get("model"):
+                    models[r["model"]] = models.get(r["model"], 0) + 1
                 recent.append(r)
                 if len(recent) > last:
                     recent.pop(0)
     except OSError:
         pass
+    total_in = usage["input"] + usage["cache_read"] + usage["cache_write"]
     return {"requests": n, "before": before, "after": after, "saved": before - after,
-            "percent": 100.0 * (before - after) / before if before else 0.0, "recent": recent}
+            "percent": 100.0 * (before - after) / before if before else 0.0,
+            "usage": usage, "requests_with_usage": with_usage, "local_cache_hits": cache_hits,
+            "cache_hit_rate": 100.0 * usage["cache_read"] / total_in if total_in else 0.0,
+            "models": models, "recent": recent}

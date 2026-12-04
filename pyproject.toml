@@ -12,6 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 exact = ["tiktoken"]
+images = ["pillow"]
 
 [project.scripts]
 tokentrim = "tokentrim.cli:main"

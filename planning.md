@@ -38,3 +38,5 @@ updated, and the issue is moved to *Done* on the board.
 |---|---|---|---|
 | 49 | Prototype: trimming engine, proxy, CLI, 15 unit tests | | |
 | 49 | Settings UI: checkbox per rule, live token/cost overview, example inputs, settings shared with proxy (27 tests) | | |
+| 49 | Help pop-ups with a simple + technical example per rule | | |
+| 49 | Diff re-reads, screenshot shrinking, real usage + cache-hit tracking, local response cache (45 tests) | | |

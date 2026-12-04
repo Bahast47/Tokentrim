@@ -3,10 +3,19 @@
     tokentrim proxy --upstream https://api.anthropic.com --port 8787
     export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 
-Responses (including SSE streams) are passed through untouched.
+Responses (including SSE streams) are passed through untouched. While streaming,
+the proxy reads the real token usage the API reports and records it.
+
+    tokentrim proxy --cache ./replay-cache
+
+turns on a *local response cache* for benchmarks/tests: an identical request is
+answered from disk without calling (or paying for) the API. Not meant for normal
+agent use. Agents rarely send the same request twice.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -19,38 +28,86 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import Config
 from .messages import trim_request
-from .settings import STATS_FILE, LiveConfig
+from . import settings
+from .settings import LiveConfig
+from .usage import UsageTracker
+
 _TRIM_PATHS = re.compile(r"/(messages|chat/completions|responses)(/count_tokens)?/?$")
 _HOP = {"host", "content-length", "connection", "keep-alive", "proxy-connection",
         "transfer-encoding", "te", "trailer", "upgrade", "accept-encoding"}
+MAX_CACHE_BODY = 50 * 1024 * 1024
 
 _lock = threading.Lock()
 _totals = {"requests": 0, "before": 0, "after": 0}
 
 
-def _record(path: str, res) -> None:
+def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit: bool) -> None:
+    before = res.tokens_before if res else 0
+    after = res.tokens_after if res else 0
     with _lock:
         _totals["requests"] += 1
-        _totals["before"] += res.tokens_before
-        _totals["after"] += res.tokens_after
+        _totals["before"] += before
+        _totals["after"] += after
         tot = dict(_totals)
     saved_all = tot["before"] - tot["after"]
     pct_all = 100.0 * saved_all / tot["before"] if tot["before"] else 0.0
-    sys.stderr.write(
-        f"[tokentrim] {path}  ~{res.tokens_before:,} -> ~{res.tokens_after:,} tokens "
-        f"(-{res.percent:.1f}%, {res.tool_results_trimmed} trimmed, {res.duplicates_removed} dupes)"
-        f"  | session: -{saved_all:,} ({pct_all:.1f}%)\n"
-    )
+    line = f"[tokentrim] {path}"
+    if res:
+        line += (f"  ~{before:,} -> ~{after:,} tokens (-{res.percent:.1f}%, {res.tool_results_trimmed} trimmed, "
+                 f"{res.duplicates_removed} dupes, {res.diffs_applied} diffs, {res.images_shrunk} images)")
+    if cache_hit:
+        line += "  [local cache hit: no API call]"
+    elif usage:
+        line += (f"  | API: in {usage['input']:,} + cache read {usage['cache_read']:,} + "
+                 f"cache write {usage['cache_write']:,}, out {usage['output']:,}")
+    sys.stderr.write(line + f"  | session: -{saved_all:,} ({pct_all:.1f}%)\n")
+    entry = {"t": time.time(), "path": path, "before": before, "after": after}
+    if usage:
+        entry["usage"] = usage
+    if model:
+        entry["model"] = model
+    if cache_hit:
+        entry["local_cache_hit"] = True
     try:
-        os.makedirs(os.path.dirname(STATS_FILE), exist_ok=True)
-        with open(STATS_FILE, "a") as f:
-            f.write(json.dumps({"t": time.time(), "path": path, "before": res.tokens_before,
-                                "after": res.tokens_after}) + "\n")
+        os.makedirs(os.path.dirname(settings.STATS_FILE), exist_ok=True)
+        with open(settings.STATS_FILE, "a") as f:
+            f.write(json.dumps(entry) + "\n")
     except OSError:
         pass
 
 
-def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = False):
+class ResponseCache:
+    """Stores complete upstream responses on disk, keyed by the (trimmed) request."""
+
+    def __init__(self, directory: str):
+        self.dir = os.path.expanduser(directory)
+        os.makedirs(self.dir, exist_ok=True)
+
+    @staticmethod
+    def key(method: str, path: str, body: bytes) -> str:
+        return hashlib.sha256(method.encode() + b" " + path.encode() + b"\n" + body).hexdigest()
+
+    def _file(self, key: str) -> str:
+        return os.path.join(self.dir, key + ".json")
+
+    def get(self, key: str) -> "dict | None":
+        try:
+            with open(self._file(key), encoding="utf-8") as f:
+                entry = json.load(f)
+            entry["body"] = base64.b64decode(entry["body"])
+            return entry
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def put(self, key: str, status: int, headers: "list[tuple[str, str]]", body: bytes) -> None:
+        tmp = self._file(key) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"status": status, "headers": headers, "body": base64.b64encode(body).decode()}, f)
+        os.replace(tmp, self._file(key))
+
+
+def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = False,
+                 cache: "ResponseCache | None" = None):
     """cfg is a fixed Config, or a LiveConfig that follows the settings saved from the UI."""
     upstream = upstream.rstrip("/")
     current = cfg.get if isinstance(cfg, LiveConfig) else (lambda: cfg)
@@ -74,19 +131,38 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
         def do_DELETE(self):
             self._forward("DELETE")
 
+        def _send_cached(self, entry: dict) -> None:
+            self.send_response(entry["status"])
+            for k, v in entry["headers"]:
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(entry["body"])))
+            self.end_headers()
+            self.wfile.write(entry["body"])
+
         def _forward(self, method: str) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
 
             path_only = self.path.split("?", 1)[0]
-            if (body and method == "POST" and _TRIM_PATHS.search(path_only)
-                    and not self.headers.get("Content-Encoding")):
+            match = _TRIM_PATHS.search(path_only) if method == "POST" else None
+            is_llm_call = bool(match) and not match.group(2)  # count_tokens is trimmed but not recorded
+            res = None
+            if body and match and not self.headers.get("Content-Encoding"):
                 try:
                     res = trim_request(json.loads(body), current())
                     body = json.dumps(res.body, ensure_ascii=False).encode("utf-8")
-                    _record(path_only, res)
                 except Exception as e:  # never break the agent: fall back to original body
+                    res = None
                     sys.stderr.write(f"[tokentrim] trim skipped ({e!r})\n")
+
+            cache_key = None
+            if cache is not None and is_llm_call and body:
+                cache_key = ResponseCache.key(method, self.path, body)
+                entry = cache.get(cache_key)
+                if entry is not None:
+                    self._send_cached(entry)
+                    _record(path_only, res, None, None, cache_hit=True)
+                    return
 
             headers = {k: v for k, v in self.headers.items() if k.lower() not in _HOP}
             req = urllib.request.Request(upstream + self.path, data=body, headers=headers, method=method)
@@ -103,35 +179,68 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
                 self.wfile.write(msg)
                 return
 
-            self.send_response(getattr(resp, "status", None) or resp.code)
-            for k, v in resp.headers.items():
-                if k.lower() not in _HOP:
-                    self.send_header(k, v)
+            status = getattr(resp, "status", None) or resp.code
+            out_headers = [(k, v) for k, v in resp.headers.items() if k.lower() not in _HOP]
+            self.send_response(status)
+            for k, v in out_headers:
+                self.send_header(k, v)
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
+
+            tracker = UsageTracker(resp.headers.get("Content-Type", "")) if is_llm_call else None
+            keep = bytearray() if cache_key and status == 200 else None
             reader = getattr(resp, "read1", None) or resp.read
+            complete = False
             try:
                 while True:
                     chunk = reader(65536)
                     if not chunk:
+                        complete = True
                         break
+                    if tracker:
+                        tracker.feed(chunk)
+                    if keep is not None:
+                        if len(keep) + len(chunk) > MAX_CACHE_BODY:
+                            keep = None
+                        else:
+                            keep += chunk
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
                     self.wfile.flush()
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 pass
             finally:
                 resp.close()
 
+            # Save cache + stats *before* telling the client we're done, so an immediate
+            # follow-up request already sees them.
+            if complete and keep is not None:
+                try:
+                    cache.put(cache_key, status, out_headers, bytes(keep))
+                except OSError as e:
+                    sys.stderr.write(f"[tokentrim] could not write cache ({e})\n")
+            if is_llm_call:
+                usage = tracker.finish() if tracker else None
+                _record(path_only, res, usage, tracker.model if tracker else None, cache_hit=False)
+            if complete:
+                try:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
     return Handler
 
 
-def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127.0.0.1", verbose: bool = False) -> None:
-    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose))
+def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127.0.0.1",
+          verbose: bool = False, cache_dir: "str | None" = None) -> None:
+    cache = ResponseCache(cache_dir) if cache_dir else None
+    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose, cache))
     server.daemon_threads = True
     mode = "saved UI settings (live)" if isinstance(cfg, LiveConfig) else f"level={cfg.level}"
     sys.stderr.write(f"[tokentrim] {mode}  http://{host}:{port} -> {upstream}\n")
+    if cache:
+        sys.stderr.write(f"[tokentrim] local response cache ON ({cache.dir}): identical requests are "
+                         "answered from disk. Use for benchmarks/tests only.\n")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

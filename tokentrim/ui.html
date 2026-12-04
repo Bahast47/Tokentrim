@@ -100,6 +100,13 @@
   .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
   .excap { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
   .extitle { font-weight: 700; margin: 0 0 2px; }
+  .warnline { grid-column: 2; color: var(--warn); font-size: 12px; font-weight: 600; }
+  .usage-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 1200px) { .usage-grid { grid-template-columns: repeat(2, 1fr); } }
+  .usage-grid .stat .v { font-size: 22px; }
+  #usageTable td:first-child { width: 55%; }
+  .empty { color: var(--muted); background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 14px; }
+  .empty code { background: var(--card); padding: 1px 5px; border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -128,10 +135,11 @@
       <p class="hint">Agents re-send the whole conversation on every step, so text that is saved once is
         saved again on every later step.</p>
       <div class="field"><span>Price per 1M input tokens ($)</span><input type="number" id="price" value="3" min="0" step="0.25"></div>
+      <div class="field"><span>Price per 1M output tokens ($)</span><input type="number" id="priceOut" value="15" min="0" step="0.5"></div>
       <div class="field"><span>Times this context is sent <span class="muted">(agent steps)</span></span><input type="number" id="sends" value="20" min="1"></div>
       <div class="field"><span>Sessions per month</span><input type="number" id="sessions" value="200" min="0"></div>
-      <p class="hint" style="margin:8px 0 0">Prompt caching can discount repeated input by up to ~90%.
-        TokenTrim trims deterministically, so caching keeps working on top of these savings.</p>
+      <p class="hint" style="margin:8px 0 0">Prompt caching: cache reads cost ~10% of the input price and cache
+        writes ~125% (Anthropic). TokenTrim trims deterministically, so caching keeps working on top of these savings.</p>
     </section>
   </aside>
 
@@ -172,6 +180,25 @@
         <div class="stat"><div class="k">Per session</div><div class="v" id="tokSession">–</div><div class="muted" id="usdSession"></div></div>
         <div class="stat"><div class="k">Per month</div><div class="v" id="tokMonth">–</div><div class="muted" id="usdMonth"></div></div>
         <div class="stat saved"><div class="k">Money saved / month</div><div class="v" id="usdMonthBig">–</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row"><h2 style="margin-right:auto">Real usage <span class="muted">(measured by the proxy)</span></h2>
+        <button class="btn ghost" id="refreshUsage">Refresh</button></div>
+      <p class="hint">Token counts reported by the API itself for every request that went through
+        <code>tokentrim proxy</code>, priced with the cost assumptions on the left.</p>
+      <div id="usageEmpty" class="empty">No requests yet. Start <code>tokentrim proxy</code>, set
+        <code>ANTHROPIC_BASE_URL=http://127.0.0.1:8787</code> (or <code>OPENAI_BASE_URL=http://127.0.0.1:8787/v1</code>)
+        and run your agent. The numbers appear here automatically.</div>
+      <div id="usageBox" hidden>
+        <div class="usage-grid">
+          <div class="stat"><div class="k">Requests</div><div class="v" id="uReq">–</div><div class="muted" id="uLocal"></div></div>
+          <div class="stat"><div class="k">Cache hit rate</div><div class="v" id="uHit">–</div><div class="muted">of input tokens</div></div>
+          <div class="stat"><div class="k">Real cost</div><div class="v" id="uCost">–</div><div class="muted" id="uModels"></div></div>
+          <div class="stat saved"><div class="k">Saved by trimming</div><div class="v" id="uSaved">–</div><div class="muted" id="uSavedTok"></div></div>
+        </div>
+        <table id="usageTable" style="margin-top:14px"></table>
       </div>
     </section>
 
@@ -235,6 +262,10 @@ function renderFeatures() {
     if (f.key === "max_tool_tokens") {
       div.innerHTML += `<div class="extra">Limit per output <input type="number" id="cap" min="50" step="500"> tokens</div>`;
     }
+    if (f.key === "shrink_images") {
+      div.innerHTML += `<div class="extra">Max size <input type="number" id="imgPx" min="64" step="64"> px (long edge)</div>`;
+      if (!meta.pillow) div.innerHTML += `<div class="warnline">Needs Pillow: run <code>pip3 install pillow</code>, then restart.</div>`;
+    }
     if (f.key === "shrink_old_tool_results") {
       div.innerHTML += `<div class="extra">Keep last <input type="number" id="keepRecent" min="1"> messages,
         shrink older outputs to <input type="number" id="oldTokens" min="50" step="100"> tokens</div>`;
@@ -296,6 +327,7 @@ function getSettings() {
   s.max_tool_tokens = s.max_tool_tokens ? Number($("#cap").value) || 12000 : null;
   s.keep_recent_messages = Number($("#keepRecent").value) || 8;
   s.old_tool_tokens = Number($("#oldTokens").value) || 800;
+  s.max_image_px = Number($("#imgPx").value) || 1024;
   return s;
 }
 
@@ -305,6 +337,7 @@ function applySettings(s) {
   else if (!$("#cap").value) $("#cap").value = 12000;
   $("#keepRecent").value = s.keep_recent_messages || 8;
   $("#oldTokens").value = s.old_tool_tokens || 800;
+  $("#imgPx").value = s.max_image_px || 1024;
 }
 
 function markPreset() {
@@ -314,7 +347,8 @@ function markPreset() {
     const same = meta.features.every((f) => {
       if (f.key === "max_tool_tokens") return (p.max_tool_tokens || null) === (cur.max_tool_tokens || null);
       return !!p[f.key] === !!cur[f.key];
-    }) && (!cur.shrink_old_tool_results || (p.keep_recent_messages === cur.keep_recent_messages && p.old_tool_tokens === cur.old_tool_tokens));
+    }) && (!cur.shrink_old_tool_results || (p.keep_recent_messages === cur.keep_recent_messages && p.old_tool_tokens === cur.old_tool_tokens))
+      && (!cur.shrink_images || p.max_image_px === cur.max_image_px);
     if (same) { match = name; break; }
   }
   document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("active", b.dataset.preset === match));
@@ -374,7 +408,7 @@ function render(d, text) {
   $("#breakdown").innerHTML = rows.join("");
 
   if (text !== undefined) {
-    $("#prevBefore").textContent = visible(text);
+    $("#prevBefore").textContent = visible(d.input_preview || text);
     $("#prevAfter").textContent = visible(d.output);
     $("#beforeInfo").textContent = `${fmt(d.tokens_before)} tokens`;
     $("#afterInfo").textContent = `${fmt(d.tokens_after)} tokens`;
@@ -402,15 +436,48 @@ async function loadSample(id) {
   changed();
 }
 
+let stats = null;
 async function loadStats() {
   try {
-    const s = await (await fetch("/api/stats")).json();
+    stats = await (await fetch("/api/stats")).json();
     const pill = $("#proxyPill");
-    if (s.requests) {
+    if (stats.requests) {
       pill.style.display = "block";
-      pill.textContent = `Proxy: ${fmt(s.saved)} tokens saved (${s.percent.toFixed(1)}%) over ${fmt(s.requests)} requests`;
+      pill.textContent = `Proxy: ${fmt(stats.saved)} tokens saved (${stats.percent.toFixed(1)}%) over ${fmt(stats.requests)} requests`;
     }
+    renderUsage();
   } catch (e) { /* UI works without the proxy */ }
+}
+
+function renderUsage() {
+  const s = stats;
+  const has = s && s.requests > 0;
+  $("#usageEmpty").hidden = has;
+  $("#usageBox").hidden = !has;
+  if (!has) return;
+  const P = (Number($("#price").value) || 0) / 1e6, O = (Number($("#priceOut").value) || 0) / 1e6;
+  const u = s.usage;
+  const costIn = u.input * P, costRead = u.cache_read * P * 0.1, costWrite = u.cache_write * P * 1.25, costOut = u.output * O;
+  const total = costIn + costRead + costWrite + costOut;
+  const inTok = u.input + u.cache_read + u.cache_write;
+  const effective = inTok ? (costIn + costRead + costWrite) / inTok : P;   // blended price per input token
+  $("#uReq").textContent = fmt(s.requests);
+  $("#uLocal").textContent = s.local_cache_hits ? `${fmt(s.local_cache_hits)} from local cache` : "";
+  $("#uHit").textContent = s.requests_with_usage ? s.cache_hit_rate.toFixed(1) + "%" : "–";
+  $("#uCost").textContent = s.requests_with_usage ? usd(total) : "–";
+  $("#uModels").textContent = Object.keys(s.models).slice(0, 2).join(", ");
+  $("#uSaved").textContent = usd(s.saved * effective);
+  $("#uSavedTok").textContent = `${fmt(s.saved)} tokens (${s.percent.toFixed(1)}%)`;
+  const row = (label, tok, cost, note) =>
+    `<tr><td>${label} <span class="muted">${note}</span></td><td class="num">${fmt(tok)}</td><td class="num">${usd(cost)}</td></tr>`;
+  $("#usageTable").innerHTML = (s.requests_with_usage ? [
+      row("Input", u.input, costIn, "full price"),
+      row("Cache reads", u.cache_read, costRead, "~10% price"),
+      row("Cache writes", u.cache_write, costWrite, "~125% price"),
+      row("Output", u.output, costOut, "output price"),
+    ] : [`<tr><td colspan="3" class="muted">The API did not report usage for these requests
+      (OpenAI streaming only reports it with <code>stream_options.include_usage</code>).</td></tr>`]).join("")
+    + `<tr class="total"><td>Removed by TokenTrim before sending</td><td class="num">${fmt(s.saved)}</td><td class="num">−${usd(s.saved * effective)}</td></tr>`;
 }
 
 async function init() {
@@ -430,7 +497,8 @@ async function init() {
   $("#hClose").onclick = () => $("#help").close();
   $("#hTabs").onclick = (e) => { const b = e.target.closest("button"); if (b) showExample(Number(b.dataset.ex)); };
   $("#help").addEventListener("click", (e) => { if (e.target === $("#help")) $("#help").close(); });
-  for (const id of ["price", "sends", "sessions"]) $("#" + id).addEventListener("input", updateCost);
+  for (const id of ["price", "sends", "sessions", "priceOut"]) $("#" + id).addEventListener("input", () => { updateCost(); renderUsage(); });
+  $("#refreshUsage").onclick = loadStats;
   $("#saveBtn").onclick = async () => {
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ settings: getSettings() }) });

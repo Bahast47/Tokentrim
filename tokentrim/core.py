@@ -39,7 +39,10 @@ class Config:
     minify_json: bool = True
     collapse_repeats: bool = True
     dedupe_tool_results: bool = True
+    diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
     # lossy
+    shrink_images: bool = False            # downscale screenshots/photos (needs Pillow)
+    max_image_px: int = 1024               # long edge after shrinking
     near_duplicates: bool = False          # collapse runs of lines differing only by numbers
     max_tool_tokens: "int | None" = None   # cap per tool output (head + tail + error lines kept)
     shrink_old_tool_results: bool = False  # cap tool outputs that are far back in history
@@ -50,6 +53,7 @@ class Config:
     min_run: int = 3
     json_min_chars: int = 200
     dedupe_min_chars: int = 400
+    diff_min_chars: int = 600
 
     @classmethod
     def from_level(cls, level: str = "balanced", **overrides) -> "Config":
@@ -57,9 +61,10 @@ class Config:
             raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         opts: dict = {"level": level}
         if level == "balanced":
-            opts.update(max_tool_tokens=12000)
+            opts.update(max_tool_tokens=12000, diff_similar_tool_results=True)
         elif level == "aggressive":
-            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True)
+            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True,
+                        diff_similar_tool_results=True, shrink_images=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
 
@@ -80,6 +85,8 @@ class Config:
                 base["level"] = str(value)
             elif f.name == "max_tool_tokens":
                 base[f.name] = None if value in (None, "", False, 0) else max(int(value), 50)
+            elif f.name == "max_image_px":
+                base[f.name] = max(int(value), 64)
             elif isinstance(default, bool):
                 base[f.name] = bool(value)
             elif isinstance(default, int):

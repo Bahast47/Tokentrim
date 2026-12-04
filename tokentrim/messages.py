@@ -1,17 +1,19 @@
 """Trim whole LLM API request bodies (Anthropic Messages, OpenAI Chat & Responses).
 
-Only *tool outputs* are touched. System prompts, user text, assistant text,
-tool calls and thinking blocks are left exactly as they are, so the model
+Only *tool outputs* and *images* are touched. System prompts, user text, assistant
+text, tool calls and thinking blocks are left exactly as they are, so the model
 still sees every instruction and every decision it made.
 """
 from __future__ import annotations
 
 import copy
+import difflib
 import hashlib
 import json
 from dataclasses import dataclass
 
 from .core import Config, estimate_tokens, trim_text
+from .images import shrink_b64, tokens_for_b64
 
 
 @dataclass
@@ -21,6 +23,8 @@ class TrimResult:
     tokens_after: int
     tool_results_trimmed: int = 0
     duplicates_removed: int = 0
+    diffs_applied: int = 0
+    images_shrunk: int = 0
 
     @property
     def saved(self) -> int:
@@ -31,23 +35,140 @@ class TrimResult:
         return 100.0 * self.saved / self.tokens_before if self.tokens_before else 0.0
 
 
+# --------------------------------------------------------------------------- #
+# images
+# --------------------------------------------------------------------------- #
+def _image_ref(block: dict):
+    """If block is an image, return (container, key) where its base64/data-URL lives, else None."""
+    t = block.get("type")
+    if t == "image" and isinstance(block.get("source"), dict):            # Anthropic
+        src = block["source"]
+        return (src, "data") if src.get("type") == "base64" else (src, None)
+    if t == "image_url":                                                    # OpenAI chat
+        url = block.get("image_url")
+        return (url, "url") if isinstance(url, dict) else (block, "image_url")
+    if t == "input_image":                                                  # OpenAI responses
+        return (block, "image_url")
+    return None
+
+
+def _split_data(value) -> "tuple[str, str]":
+    """('data:image/png;base64,', 'AAAA...') for data URLs, ('', raw) for plain base64."""
+    if not isinstance(value, str):
+        return "", ""
+    if value.startswith("data:"):
+        head, _, data = value.partition(",")
+        return (head + ",", data) if ";base64" in head else ("", "")
+    if value.startswith("http://") or value.startswith("https://"):
+        return "", ""
+    return "", value
+
+
+def _walk_images(obj, fn) -> None:
+    """Call fn(container, key) for every image block anywhere inside obj."""
+    if isinstance(obj, dict):
+        ref = _image_ref(obj)
+        if ref is not None:
+            fn(*ref)
+            return
+        for v in obj.values():
+            _walk_images(v, fn)
+    elif isinstance(obj, list):
+        for v in obj:
+            _walk_images(v, fn)
+
+
+def _without_images(obj):
+    """(copy of obj with image data removed, total image tokens)."""
+    if isinstance(obj, dict):
+        ref = _image_ref(obj)
+        if ref is not None:
+            container, key = ref
+            _, data = _split_data(container.get(key)) if key else ("", "")
+            tokens, _ = tokens_for_b64(data)
+            return {"type": "image"}, tokens
+        total, out = 0, {}
+        for k, v in obj.items():
+            out[k], t = _without_images(v)
+            total += t
+        return out, total
+    if isinstance(obj, list):
+        total, out = 0, []
+        for v in obj:
+            item, t = _without_images(v)
+            out.append(item)
+            total += t
+        return out, total
+    return obj, 0
+
+
+def describe_images(body: dict) -> dict:
+    """Copy of body where image data is replaced by a short readable note (for previews)."""
+    body = copy.deepcopy(body)
+
+    def note(container, key):
+        if not key:
+            return
+        prefix, data = _split_data(container.get(key))
+        if not data:
+            return
+        tokens, size = tokens_for_b64(data)
+        dims = f"{size[0]}×{size[1]} px, " if size else ""
+        container[key] = f"<image {dims}≈{tokens:,} tokens>"
+
+    _walk_images(body, note)
+    return body
+
+
 def count_request_tokens(body: dict) -> int:
     parts = [body.get(k) for k in ("system", "messages", "input", "instructions") if body.get(k)]
-    return estimate_tokens(json.dumps(parts, ensure_ascii=False))
+    stripped, image_tokens = _without_images(parts)
+    return estimate_tokens(json.dumps(stripped, ensure_ascii=False)) + image_tokens
 
 
+# --------------------------------------------------------------------------- #
+# tool outputs
+# --------------------------------------------------------------------------- #
 class _State:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.seen: "dict[str, str]" = {}
+        self.previous: "list[tuple[str, str]]" = []   # (ref, text) the model has seen in full
         self.trimmed = 0
         self.dupes = 0
+        self.diffs = 0
+
+    def _diff(self, new: str) -> "str | None":
+        """Unified diff against the most similar earlier output, if that is much shorter."""
+        if not self.cfg.diff_similar_tool_results or len(new) < self.cfg.diff_min_chars:
+            return None
+        new_lines = new.split("\n")
+        if len(new_lines) > 4000 or len(new_lines) < 3:
+            return None
+        best = None
+        for ref, old in reversed(self.previous[-10:]):
+            if not 0.5 <= len(old) / len(new) <= 2:
+                continue
+            old_lines = old.split("\n")
+            sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+            if sm.real_quick_ratio() < 0.6 or sm.quick_ratio() < 0.6:
+                continue
+            ratio = sm.ratio()
+            if ratio >= 0.6 and (best is None or ratio > best[0]):
+                best = (ratio, ref, old_lines)
+        if best is None:
+            return None
+        diff = "\n".join(difflib.unified_diff(best[2], new_lines, "earlier", "now", n=2, lineterm=""))
+        out = f"[tokentrim: same as tool result {best[1]} except these changes (- earlier, + now):]\n{diff}"
+        return out if len(out) < 0.7 * len(new) else None
 
     def _text(self, text: str, ref, old: bool) -> str:
         shrink = old and self.cfg.shrink_old_tool_results
         new = trim_text(text, self.cfg, max_tokens=self.cfg.old_tool_tokens if shrink else None)
         if new != text:
             self.trimmed += 1
+        if shrink:
+            return new  # shrunk outputs are never used as a reference
         if self.cfg.dedupe_tool_results and len(new) >= self.cfg.dedupe_min_chars:
             digest = hashlib.sha1(new.encode("utf-8")).hexdigest()
             if digest in self.seen:
@@ -57,8 +178,12 @@ class _State:
                     self.dupes += 1
                     return note
                 return new
-            if not shrink:  # only point at results the model can still see in full
-                self.seen[digest] = str(ref or "above")
+            self.seen[digest] = str(ref or "above")
+        diffed = self._diff(new)
+        if diffed is not None:
+            self.diffs += 1
+            return diffed
+        self.previous.append((str(ref or "above"), new))
         return new
 
     def process(self, content, ref, old: bool):
@@ -82,6 +207,23 @@ def _old_boundary(n: int, cfg: Config) -> int:
         return 0
     step = max(cfg.shrink_step, 1)
     return (b // step) * step
+
+
+def _shrink_images(obj, max_px: int) -> int:
+    count = 0
+
+    def shrink(container, key):
+        nonlocal count
+        if not key:
+            return
+        prefix, data = _split_data(container.get(key))
+        small = shrink_b64(data, max_px) if data else None
+        if small:
+            container[key] = prefix + small
+            count += 1
+
+    _walk_images(obj, shrink)
+    return count
 
 
 def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
@@ -112,4 +254,8 @@ def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
             if isinstance(item, dict) and item.get("type") == "function_call_output":
                 item["output"] = st.process(item.get("output"), item.get("call_id"), idx < boundary)
 
-    return TrimResult(body, before, count_request_tokens(body), st.trimmed, st.dupes)
+    images = 0
+    if cfg.shrink_images:
+        images = _shrink_images([body.get("messages"), body.get("input")], cfg.max_image_px)
+
+    return TrimResult(body, before, count_request_tokens(body), st.trimmed, st.dupes, st.diffs, images)

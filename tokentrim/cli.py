@@ -77,7 +77,7 @@ def cmd_proxy(args) -> int:
         cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
     else:
         cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
-    serve(args.upstream, args.port, cfg, host=args.host, verbose=args.verbose)
+    serve(args.upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache)
     return 0
 
 
@@ -93,8 +93,16 @@ def cmd_stats(args) -> int:
     if not s["requests"]:
         print("no stats yet (run the proxy first)")
         return 0
-    print(f"requests: {s['requests']:,}\ninput tokens before: ~{s['before']:,}\n"
-          f"input tokens after:  ~{s['after']:,}\nsaved: ~{s['saved']:,} ({s['percent']:.1f}%)")
+    print(f"requests: {s['requests']:,}\n\nTrimming (estimated):\n  input tokens before: ~{s['before']:,}\n"
+          f"  input tokens after:  ~{s['after']:,}\n  saved: ~{s['saved']:,} ({s['percent']:.1f}%)")
+    if s["requests_with_usage"]:
+        u = s["usage"]
+        print(f"\nReal usage reported by the API ({s['requests_with_usage']:,} requests):\n"
+              f"  input (full price):  {u['input']:,}\n  cache reads:         {u['cache_read']:,}\n"
+              f"  cache writes:        {u['cache_write']:,}\n  output:              {u['output']:,}\n"
+              f"  cache hit rate:      {s['cache_hit_rate']:.1f}%")
+    if s["local_cache_hits"]:
+        print(f"\nlocal response cache hits: {s['local_cache_hits']:,} (no API call)")
     return 0
 
 
@@ -136,6 +144,8 @@ def main(argv=None) -> int:
     sp.add_argument("--port", type=int, default=8787)
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("-v", "--verbose", action="store_true")
+    sp.add_argument("--cache", metavar="DIR",
+                    help="local response cache for benchmarks/tests: identical requests are answered from DIR")
     common(sp, default_level=None)
     sp.set_defaults(func=cmd_proxy)
 
