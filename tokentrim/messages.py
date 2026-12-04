@@ -51,9 +51,12 @@ class _State:
         if self.cfg.dedupe_tool_results and len(new) >= self.cfg.dedupe_min_chars:
             digest = hashlib.sha1(new.encode("utf-8")).hexdigest()
             if digest in self.seen:
-                self.dupes += 1
-                return (f"[tokentrim: output identical to earlier tool result "
+                note = (f"[tokentrim: output identical to earlier tool result "
                         f"{self.seen[digest]}; omitted to save tokens]")
+                if len(note) < len(new):  # never replace text with something longer
+                    self.dupes += 1
+                    return note
+                return new
             if not shrink:  # only point at results the model can still see in full
                 self.seen[digest] = str(ref or "above")
         return new

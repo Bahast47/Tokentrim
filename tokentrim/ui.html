@@ -92,6 +92,12 @@
   .tipbox.lossy { background: var(--warn-soft); color: var(--warn); }
   .dsaving { margin: 12px 0 0; font-weight: 600; color: var(--good); }
   dialog pre { max-height: 300px; }
+  .tabs { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .tabs button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg);
+                 color: var(--text); cursor: pointer; font-weight: 600; font-size: 13px; }
+  .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .excap { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .extitle { font-weight: 700; margin: 0 0 2px; }
 </style>
 </head>
 <body>
@@ -186,7 +192,12 @@
     </div>
     <div id="hDetails"></div>
     <div id="hTip" class="tipbox"></div>
-    <b>Example</b>
+    <div class="tabs" id="hTabs" role="tablist">
+      <button type="button" data-ex="0" role="tab">🙂 Simple example</button>
+      <button type="button" data-ex="1" role="tab">🛠️ Technical example</button>
+    </div>
+    <p class="extitle" id="hExTitle"></p>
+    <p class="excap" id="hExCap"></p>
     <div class="previews" style="margin-top:6px">
       <div><span class="muted">Before</span> <span class="muted" id="hTb"></span><pre id="hBefore"></pre></div>
       <div><span class="muted">After</span> <span class="muted" id="hTa"></span><pre id="hAfter"></pre></div>
@@ -252,14 +263,29 @@ function openHelp(key) {
   $("#hDetails").textContent = h.details;
   $("#hTip").className = "tipbox " + (f.lossless ? "ok" : "lossy");
   $("#hTip").textContent = h.tip;
-  $("#hBefore").textContent = visible(h.before);
-  $("#hAfter").textContent = visible(h.after);
-  const counted = h.tokens_before !== undefined;
-  $("#hTb").textContent = counted ? `· ${fmt(h.tokens_before)} tokens` : "";
-  $("#hTa").textContent = counted ? `· ${fmt(h.tokens_after)} tokens` : "";
-  const pct = counted && h.tokens_before ? Math.round(100 * (h.tokens_before - h.tokens_after) / h.tokens_before) : 0;
-  $("#hSaving").textContent = counted ? `Saves ${fmt(h.tokens_before - h.tokens_after)} tokens (${pct}%) in this example.` : (h.saving || "");
-  $("#help").showModal();
+  $("#help").dataset.key = key;
+  showExample(0);
+  if (!$("#help").open) $("#help").showModal();
+}
+
+function showExample(i) {
+  const f = meta.features.find((x) => x.key === $("#help").dataset.key);
+  const ex = f.help.examples[i];
+  document.querySelectorAll("#hTabs button").forEach((b) => {
+    const on = Number(b.dataset.ex) === i;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on);
+  });
+  $("#hExTitle").textContent = ex.title;
+  $("#hExCap").textContent = ex.caption;
+  $("#hBefore").textContent = visible(ex.before);
+  $("#hAfter").textContent = visible(ex.after);
+  $("#hTb").textContent = `· ${fmt(ex.tokens_before)} tokens`;
+  $("#hTa").textContent = `· ${fmt(ex.tokens_after)} tokens`;
+  const saved = ex.tokens_before - ex.tokens_after;
+  const pct = ex.tokens_before ? Math.round(100 * saved / ex.tokens_before) : 0;
+  $("#hSaving").textContent = `Saves ${fmt(saved)} tokens (${pct}%) in this example.`;
+  $("#hBefore").scrollTop = $("#hAfter").scrollTop = 0;
 }
 
 function getSettings() {
@@ -395,6 +421,7 @@ async function init() {
     e.target.value = "";
   };
   $("#hClose").onclick = () => $("#help").close();
+  $("#hTabs").onclick = (e) => { const b = e.target.closest("button"); if (b) showExample(Number(b.dataset.ex)); };
   $("#help").addEventListener("click", (e) => { if (e.target === $("#help")) $("#help").close(); });
   for (const id of ["price", "sends", "sessions"]) $("#" + id).addEventListener("input", updateCost);
   $("#saveBtn").onclick = async () => {

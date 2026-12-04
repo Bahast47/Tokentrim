@@ -11,7 +11,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import settings
-from .analyze import FEATURES, analyze, feature_help
+from .analyze import FEATURES, analyze
+from .help import feature_help
 from .core import LEVELS, Config
 from .samples import SAMPLES
 

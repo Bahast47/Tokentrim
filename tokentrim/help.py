@@ -1,0 +1,301 @@
+"""Explanations and examples for the "?" buttons in the UI.
+
+Every setting has a *simple* (everyday) and a *technical* (real agent output) example.
+Both are run through the real engine with only that one setting switched on, so the
+"after" side is always exactly what TokenTrim produces.
+"""
+from __future__ import annotations
+
+import json
+
+from .analyze import _ALL_OFF, FEATURES
+from .core import Config, estimate_tokens, trim_text
+from .messages import count_request_tokens, trim_request
+
+E = "\x1b"
+
+
+# --------------------------------------------------------------------------- #
+# helpers to build small agent conversations
+# --------------------------------------------------------------------------- #
+def _conversation(question: str, calls, answer: "str | None" = None) -> dict:
+    msgs = [{"role": "user", "content": question}]
+    for i, (tool, args, output) in enumerate(calls, 1):
+        msgs.append({"role": "assistant", "content": [
+            {"type": "tool_use", "id": f"call_{i}", "name": tool, "input": args}]})
+        msgs.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": f"call_{i}", "content": output}]})
+    if answer:
+        msgs.append({"role": "assistant", "content": answer})
+    return {"messages": msgs}
+
+
+def _transcript(body: dict) -> str:
+    """Readable view of a conversation (instead of raw JSON)."""
+    out = []
+    for m in body["messages"]:
+        content = m["content"]
+        if isinstance(content, str):
+            out.append(f"{m['role'].upper()}: {content}")
+            continue
+        for b in content:
+            if b.get("type") == "text":
+                out.append(f"{m['role'].upper()}: {b['text']}")
+            elif b.get("type") == "tool_use":
+                args = ", ".join(f"{k}={v!r}" for k, v in b["input"].items())
+                out.append(f"AGENT calls {b['name']}({args})")
+            elif b.get("type") == "tool_result":
+                body_text = b["content"] if isinstance(b["content"], str) else json.dumps(b["content"])
+                out.append("  └ result:\n" + "\n".join("      " + l for l in body_text.split("\n")))
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- #
+# example data
+# --------------------------------------------------------------------------- #
+_SHOPPING = ("Shopping list\n- milk (2 litres)\n- wholegrain bread\n- 12 eggs\n- coffee beans\n- apples\n"
+             "- cheese\n- tomatoes\n- pasta\n- washing-up liquid\n- toothpaste")
+
+_ORDERS_TS = """import { db } from './db'
+import { Order, OrderItem } from './types'
+
+export async function getOrder(id: string): Promise<Order> {
+  const order = await db.orders.findUnique({ where: { id }, include: { items: true } })
+  if (!order) throw new Error(`Order ${id} not found`)
+  return order
+}
+
+export function orderTotal(items: OrderItem[], discount = 0): number {
+  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  return Math.round(subtotal * (1 - discount) * 100) / 100
+}"""
+
+
+def _weather(day: str, temp: int) -> str:
+    return (f"Weather report for {day}\nMorning: cloudy, {temp - 3}°C, light wind from the west\n"
+            f"Midday: sunny spells, {temp}°C, humidity 60%\nAfternoon: chance of showers 40%, {temp - 1}°C\n"
+            f"Evening: clear skies, {temp - 6}°C\nSunrise 08:41, sunset 15:12\nUV index low, pollen low")
+
+
+def _test_run(n: int, failing: bool) -> str:
+    lines = [f"$ npm test   (run {n})", "", " RUN  v2.1.4 /app", ""]
+    lines += [f" ✓ src/cart/test_{name}.test.ts (6 tests) {12 + i}ms"
+              for i, name in enumerate(["items", "prices", "tax", "shipping", "coupons", "checkout"])]
+    if failing:
+        lines += [" ✗ src/cart/discount.test.ts > applies 10% discount",
+                  "   AssertionError: expected 90 to be 100", "", " Tests  1 failed | 36 passed (37)"]
+    else:
+        lines += [" ✓ src/cart/discount.test.ts (1 test) 4ms", "", " Tests  37 passed (37)"]
+    return "\n".join(lines)
+
+
+_STEPS = [f"Day {d}: everything went fine" for d in range(1, 31)]
+_STEPS[16] = "Day 17: ERROR - the car broke down on the motorway"
+
+_PYTEST = [f"tests/test_cart.py::test_case_{i:02d} PASSED" for i in range(40)]
+_PYTEST[22] = "tests/test_cart.py::test_discount FAILED - AssertionError: 90 != 100"
+
+# --------------------------------------------------------------------------- #
+# help content
+# --------------------------------------------------------------------------- #
+# Each example has: title, caption and either "text" (one tool output) or
+# "conversation" (a whole request). "settings" are demo-only overrides so the
+# effect is visible on a small example.
+HELP = {
+    "strip_ansi": {
+        "details": "Terminals colour their output with invisible control codes like ESC[32m (green) and "
+                   "ESC[0m (reset). The model can't see colours, but it still pays for every code. Progress "
+                   "bars redraw the same line many times with carriage returns, and only the last state matters.",
+        "tip": "Lossless. The model sees exactly the text a human would see. Recommended always on.",
+        "examples": [
+            {"kind": "simple", "title": "A red warning",
+             "caption": "On screen you see one red sentence. Behind it are hidden codes that switch the colour "
+                        "on and off, and the model pays for those too.",
+             "text": f"{E}[31m{E}[1mWarning:{E}[0m {E}[31mthe oven is still on{E}[0m\n"
+                     f"{E}[32mTip:{E}[0m turn it off before you leave"},
+            {"kind": "technical", "title": "Test runner with spinner and colours",
+             "caption": "Typical vitest/jest output: colour codes on every line plus a spinner that redraws "
+                        "itself with carriage returns (␍).",
+             "text": f"{E}[90m RUN {E}[39m {E}[36mv2.1.4{E}[39m /app\n"
+                     + "".join(f"\r{E}[33m{s}{E}[39m running tests... {p}%" for s, p in
+                               zip("⠋⠙⠹⠸⠼⠴⠦⠧", range(0, 100, 13)))
+                     + f"\r{E}[32m✓{E}[39m running tests... 100%\n"
+                     f" {E}[32m✓{E}[39m src/cart.test.ts {E}[2m(12 tests){E}[22m {E}[33m41ms{E}[39m\n"
+                     f" {E}[31m✗{E}[39m src/discount.test.ts {E}[2m(1 test){E}[22m\n"
+                     f"   {E}[31mAssertionError: expected 90 to be 100{E}[39m\n"
+                     f" {E}[1mTests{E}[22m  {E}[31m1 failed{E}[39m | {E}[32m12 passed{E}[39m"},
+        ],
+    },
+    "normalize_whitespace": {
+        "details": "Removes spaces at the end of lines and squeezes three or more empty lines down to one. "
+                   "Indentation at the start of lines is never touched, so code stays valid.",
+        "tip": "Lossless for meaning. The only rare edge case is Markdown that uses two trailing spaces for a line break.",
+        "examples": [
+            {"kind": "simple", "title": "A message with extra spaces",
+             "caption": "Invisible spaces at the end of lines and many empty lines. Nobody reads them, "
+                        "but they still cost tokens.",
+             "text": "Hi team!          \n\n\n\n\n\nMeeting moved to 14:00.          \n\n\n\n\nSee you there.        "},
+            {"kind": "technical", "title": "Generated Python file",
+             "caption": "Code generators and copy-pasted files often have trailing spaces and long runs of blank "
+                        "lines. The indentation Python needs is kept exactly.",
+             "text": "class Cart:        \n    def __init__(self):        \n        self.items = []        \n\n\n\n\n"
+                     "    def add(self, item):        \n        self.items.append(item)        \n\n\n\n\n\n"
+                     "    def total(self):        \n        return sum(i.price for i in self.items)        \n\n\n\n"},
+        ],
+    },
+    "minify_json": {
+        "details": "APIs and tools often return JSON with indentation and line breaks for humans. Those "
+                   "spaces cost tokens. This rewrites the JSON compactly. The data is identical, "
+                   "and the model reads compact JSON just as well.",
+        "tip": "Lossless. In real use it only applies when the whole output is valid JSON of 200+ characters.",
+        "examples": [
+            {"kind": "simple", "title": "A contact card",
+             "caption": "Same information, without the indentation that is only there to look nice for humans.",
+             "settings": {"json_min_chars": 0},
+             "text": json.dumps({"name": "Kari Nordmann", "phone": "+47 912 34 567",
+                                 "city": "Oslo", "favourite": True}, indent=4)},
+            {"kind": "technical", "title": "REST API response",
+             "caption": "A paginated response from a users API, as an agent would get it from curl or an HTTP tool.",
+             "text": json.dumps({"status": "ok", "page": 1, "per_page": 3, "total": 57, "data": [
+                 {"id": 1000 + i, "email": f"user{i}@example.com", "active": i != 2,
+                  "roles": ["reader"] + (["admin"] if i == 0 else []),
+                  "created_at": f"2026-0{i + 1}-14T09:3{i}:00Z"} for i in range(3)]}, indent=2)},
+        ],
+    },
+    "collapse_repeats": {
+        "details": "When the same line appears three or more times in a row (retries, waiting loops, "
+                   "spinners), it is kept once with a note saying how many times it was repeated.",
+        "tip": "Lossless: the count is kept, so no information disappears.",
+        "examples": [
+            {"kind": "simple", "title": "A long car trip",
+             "caption": "The same question eight times. Writing it once plus “repeated 7 more times” "
+                        "says exactly the same thing.",
+             "text": "Are we there yet?\n" * 8 + "Yes, we're here!"},
+            {"kind": "technical", "title": "Kubernetes rollout",
+             "caption": "kubectl prints the same waiting line every second until the deployment is ready.",
+             "text": "$ kubectl rollout status deployment/web\n"
+                     + "Waiting for deployment \"web\" rollout to finish: 2 of 3 updated replicas are available...\n" * 12
+                     + "deployment \"web\" successfully rolled out"},
+        ],
+    },
+    "dedupe_tool_results": {
+        "details": "Agents often run the same command or read the same file twice. If a tool output is exactly "
+                   "identical to an earlier one in the same conversation, the later copy is replaced by a short "
+                   "reference. The first copy is kept, so earlier messages never change and prompt caching keeps working.",
+        "tip": "Lossless: the full output is still in the conversation once. Only used for full conversations. "
+               "The saving repeats on every later step, because the agent re-sends the conversation each time.",
+        "examples": [
+            {"kind": "simple", "title": "Reading the shopping list twice",
+             "caption": "The assistant opens the same list twice. The second time it just points back to the first.",
+             "settings": {"dedupe_min_chars": 0},
+             "conversation": _conversation("Do we need milk and coffee?", [
+                 ("read_file", {"path": "shopping_list.txt"}, _SHOPPING),
+                 ("read_file", {"path": "shopping_list.txt"}, _SHOPPING)],
+                 "Yes, both milk and coffee are on the list.")},
+            {"kind": "technical", "title": "Agent re-reads a source file",
+             "caption": "A coding agent reads orders.ts, runs a search, then reads the same unchanged file again "
+                        "before editing. That's very common in real sessions.",
+             "conversation": _conversation("Fix the rounding bug in orderTotal", [
+                 ("read", {"path": "src/orders.ts"}, _ORDERS_TS),
+                 ("grep", {"pattern": "orderTotal"}, "src/orders.ts:10\nsrc/checkout.ts:22\ntests/orders.test.ts:5"),
+                 ("read", {"path": "src/orders.ts"}, _ORDERS_TS)])},
+        ],
+    },
+    "near_duplicates": {
+        "details": "Collapses runs of 5+ lines that are identical except for their numbers, such as progress "
+                   "counters or training logs. It keeps the first two lines and the last one and says how "
+                   "many were skipped.",
+        "tip": "Lossy: in data like CSV rows or numbered tables, real values would be hidden. "
+               "Good for logs, risky for data files.",
+        "examples": [
+            {"kind": "simple", "title": "Counting sheep",
+             "caption": "Only the number changes on each line. The start, the end and the count are enough "
+                        "to understand what happened.",
+             "text": "\n".join(f"Counting sheep: {i}" for i in range(1, 13)) + "\nFell asleep."},
+            {"kind": "technical", "title": "Machine-learning training log",
+             "caption": "Each epoch prints a line where only the numbers change. Note that the values in the "
+                        "middle are hidden. That's why this setting is marked lossy.",
+             "text": "\n".join(f"Epoch {e}/12 - loss: {1 / (e + 1):.4f} - accuracy: {0.6 + e * 0.03:.4f} - "
+                               f"val_loss: {1.1 / (e + 1):.4f}" for e in range(1, 13))
+                     + "\nTraining finished. Best model saved to model.keras"},
+        ],
+    },
+    "max_tool_tokens": {
+        "details": "If a single tool output is bigger than the limit, only the start, the end and every "
+                   "line that looks like an error or warning are kept. A note tells the model how much was "
+                   "cut and that it can re-run a narrower command (grep, head, tail) if it needs more.",
+        "tip": "Lossy, but only for huge outputs, and error lines are kept first. The examples use tiny "
+               "limits so the effect is visible. Real limits are thousands of tokens.",
+        "examples": [
+            {"kind": "simple", "title": "A month-long travel diary",
+             "caption": "30 days of “everything went fine” and one day with a problem. The problem day "
+                        "survives the cut (limit: 90 tokens).",
+             "settings": {"max_tool_tokens": 90},
+             "text": "\n".join(_STEPS)},
+            {"kind": "technical", "title": "Long pytest run",
+             "caption": "40 test results with one failure in the middle. The failure is kept even though "
+                        "most passing tests are removed (limit: 120 tokens).",
+             "settings": {"max_tool_tokens": 120},
+             "text": "\n".join(_PYTEST)},
+        ],
+    },
+    "shrink_old_tool_results": {
+        "details": "Tool outputs from far back in the conversation are rarely needed in full. Outputs "
+                   "older than the last N messages are cut down to a small size (start, end and errors). "
+                   "Recent outputs stay complete. The cut-off point moves in steps, so prompt caching is "
+                   "only reset occasionally.",
+        "tip": "Lossy: the model can no longer see the full early outputs. It saves the most in long sessions. "
+               "Only used for full conversations. The examples keep just the last 2 messages and shrink "
+               "older outputs to ~40–60 tokens so the effect is visible.",
+        "examples": [
+            {"kind": "simple", "title": "Checking the weather all week",
+             "caption": "The assistant looked up the weather four times. The two oldest reports are shortened. "
+                        "The latest ones, which matter now, are kept in full.",
+             "settings": {"keep_recent_messages": 2, "shrink_step": 2, "old_tool_tokens": 40},
+             "conversation": _conversation("What should I wear this week?", [
+                 ("weather", {"day": "Monday"}, _weather("Monday", 9)),
+                 ("weather", {"day": "Tuesday"}, _weather("Tuesday", 11)),
+                 ("weather", {"day": "Wednesday"}, _weather("Wednesday", 8)),
+                 ("weather", {"day": "Thursday"}, _weather("Thursday", 12))])},
+            {"kind": "technical", "title": "Fix-and-retest loop",
+             "caption": "A coding agent ran the test suite four times while fixing a bug. Old runs are reduced "
+                        "to start, errors and summary. The latest runs stay complete.",
+             "settings": {"keep_recent_messages": 2, "shrink_step": 2, "old_tool_tokens": 60},
+             "conversation": _conversation("Make the discount test pass", [
+                 ("bash", {"command": "npm test"}, _test_run(1, True)),
+                 ("bash", {"command": "npm test"}, _test_run(2, True)),
+                 ("bash", {"command": "npm test"}, _test_run(3, True)),
+                 ("bash", {"command": "npm test"}, _test_run(4, False))])},
+        ],
+    },
+}
+
+
+def _run_example(key: str, ex: dict) -> dict:
+    opts = {**Config().to_dict(), **_ALL_OFF, key: True}
+    if key == "max_tool_tokens":
+        opts[key] = 12000
+    opts.update(ex.get("settings", {}))
+    cfg = Config(**opts)
+    if "conversation" in ex:
+        res = trim_request(ex["conversation"], cfg)
+        before, after = _transcript(ex["conversation"]), _transcript(res.body)
+        tb, ta = res.tokens_before, res.tokens_after
+    else:
+        before, after = ex["text"], trim_text(ex["text"], cfg)
+        tb, ta = estimate_tokens(before), estimate_tokens(after)
+    return {"kind": ex["kind"], "title": ex["title"], "caption": ex["caption"],
+            "before": before, "after": after, "tokens_before": tb, "tokens_after": ta}
+
+
+_CACHE: "dict | None" = None
+
+
+def feature_help() -> dict:
+    """{setting key: {details, tip, examples: [simple, technical]}} - computed once."""
+    global _CACHE
+    if _CACHE is None:
+        _CACHE = {key: {"details": HELP[key]["details"], "tip": HELP[key]["tip"],
+                        "examples": [_run_example(key, ex) for ex in HELP[key]["examples"]]}
+                  for key, *_ in FEATURES}
+    return _CACHE

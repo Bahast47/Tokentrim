@@ -165,7 +165,7 @@ def collapse_repeats(text: str, min_run: int = 3, near: bool = False, exact: boo
 
 IMPORTANT_RE = re.compile(
     r"error|exception|traceback|fail|fatal|panic|warn|assert|denied|refused|"
-    r"not found|undefined|cannot|segfault|timeout|exit code",
+    r"not found|undefined|cannot|segfault|timeout|exit code|✗|✘|❌",
     re.IGNORECASE,
 )
 
@@ -200,7 +200,8 @@ def truncate_middle(text: str, max_tokens: int) -> str:
     important, mid_b = [], 0
     for k, line in enumerate(lines):
         if IMPORTANT_RE.search(line):
-            if mid_b + cost[k] > budget * 0.4:
+            # the first error line may use up to 60% so it survives even tiny limits
+            if mid_b + cost[k] > budget * (0.4 if important else 0.6):
                 break
             important.append(k)
             mid_b += cost[k]
