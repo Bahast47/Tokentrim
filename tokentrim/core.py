@@ -1,0 +1,240 @@
+"""Text-level compression transforms.
+
+Every transform is deterministic: the same input always yields the same
+output. That matters for prompt caching -- if an earlier message is trimmed
+identically on every request, the cached prefix stays valid.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass
+
+try:  # optional: exact counts when tiktoken is installed
+    import tiktoken  # type: ignore
+
+    _ENC = tiktoken.get_encoding("cl100k_base")
+except Exception:  # pragma: no cover - depends on environment
+    _ENC = None
+
+LEVELS = ("safe", "balanced", "aggressive")
+
+
+def estimate_tokens(text: str) -> int:
+    """Token count (exact with tiktoken, otherwise a ~3.6 chars/token estimate)."""
+    if not text:
+        return 0
+    if _ENC is not None:
+        return len(_ENC.encode(text, disallowed_special=()))
+    return math.ceil(len(text) / 3.6)
+
+
+@dataclass(frozen=True)
+class Config:
+    level: str = "safe"
+    # lossless / near-lossless
+    strip_ansi: bool = True
+    normalize_whitespace: bool = True
+    minify_json: bool = True
+    collapse_repeats: bool = True
+    dedupe_tool_results: bool = True
+    # lossy
+    near_duplicates: bool = False          # collapse runs of lines differing only by numbers
+    max_tool_tokens: "int | None" = None   # cap per tool output (head + tail + error lines kept)
+    shrink_old_tool_results: bool = False  # cap tool outputs that are far back in history
+    keep_recent_messages: int = 8
+    old_tool_tokens: int = 800
+    shrink_step: int = 10                  # move the "old" boundary in steps (cache friendly)
+    # thresholds
+    min_run: int = 3
+    json_min_chars: int = 200
+    dedupe_min_chars: int = 400
+
+    @classmethod
+    def from_level(cls, level: str = "balanced", **overrides) -> "Config":
+        if level not in LEVELS:
+            raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
+        opts: dict = {"level": level}
+        if level == "balanced":
+            opts.update(max_tool_tokens=12000)
+        elif level == "aggressive":
+            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True)
+        opts.update({k: v for k, v in overrides.items() if v is not None})
+        return cls(**opts)
+
+
+# --------------------------------------------------------------------------- #
+# individual transforms
+# --------------------------------------------------------------------------- #
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove terminal colour/cursor codes and resolve carriage-return redraws."""
+    text = _ANSI_RE.sub("", text)
+    if "\r" not in text:
+        return text
+    out = []
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if "\r" in line:  # progress bar redraws: only the final state is visible
+            line = line.split("\r")[-1]
+        out.append(line)
+    return "\n".join(out)
+
+
+def normalize_whitespace(text: str) -> str:
+    """Strip trailing spaces and squeeze 3+ blank lines down to one blank line."""
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip("\n")
+
+
+def minify_json(text: str, min_chars: int = 200) -> str:
+    """Re-serialise pretty-printed JSON compactly (semantically lossless)."""
+    s = text.strip()
+    if len(s) < min_chars or s[0] not in "{[":
+        return text
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return text
+    compact = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    return compact if len(compact) < len(s) else text
+
+
+_DIGITS = re.compile(r"\d+")
+
+
+def collapse_repeats(text: str, min_run: int = 3, near: bool = False) -> str:
+    """Collapse runs of identical lines (and optionally lines differing only by numbers)."""
+    lines = text.split("\n")
+    out = []
+    i, n = 0, len(lines)
+    while i < n:
+        line = lines[i]
+        j = i + 1
+        while j < n and lines[j] == line:
+            j += 1
+        run = j - i
+        marker = f"[previous line repeated {run - 1} more times]"
+        if run >= min_run and line.strip() and len(line) * (run - 1) > len(marker):
+            out.extend((line, marker))
+            i = j
+            continue
+        if near and _DIGITS.search(line):
+            key = _DIGITS.sub("#", line)
+            j = i + 1
+            while j < n and _DIGITS.sub("#", lines[j]) == key:
+                j += 1
+            run = j - i
+            if run >= max(min_run, 5):
+                out.extend(lines[i:i + 2])
+                out.append(f"[... {run - 3} similar lines omitted ...]")
+                out.append(lines[j - 1])
+                i = j
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+
+
+IMPORTANT_RE = re.compile(
+    r"error|exception|traceback|fail|fatal|panic|warn|assert|denied|refused|"
+    r"not found|undefined|cannot|segfault|timeout|exit code",
+    re.IGNORECASE,
+)
+
+
+def _cut_line(line: str, max_chars: int) -> str:
+    if len(line) <= max_chars:
+        return line
+    head = int(max_chars * 0.6)
+    tail = max_chars - head
+    omitted = len(line) - head - tail
+    return f"{line[:head]}[... {omitted} chars omitted by tokentrim ...]{line[-tail:] if tail else ''}"
+
+
+def truncate_middle(text: str, max_tokens: int) -> str:
+    """Keep the head and tail of a long output plus any error-looking lines in between."""
+    total = estimate_tokens(text)
+    if total <= max_tokens:
+        return text
+    chars_per_token = max(len(text) / max(total, 1), 1.0)
+
+    # 1. a single giant line (minified JSON, base64, ...) is cut at char level
+    max_line_chars = int(max_tokens * 0.3 * chars_per_token)
+    lines = [_cut_line(l, max_line_chars) for l in text.split("\n")]
+    text = "\n".join(lines)
+    if estimate_tokens(text) <= max_tokens:
+        return text
+
+    # 2. head 40% / tail 40% / important middle lines 20%
+    head_b = int(max_tokens * 0.4)
+    tail_b = int(max_tokens * 0.4)
+    mid_b = max_tokens - head_b - tail_b
+    cost = [estimate_tokens(l) + 1 for l in lines]
+
+    head_end, used = 0, 0
+    while head_end < len(lines) and used + cost[head_end] <= head_b:
+        used += cost[head_end]
+        head_end += 1
+    tail_start, used = len(lines), 0
+    while tail_start > head_end and used + cost[tail_start - 1] <= tail_b:
+        used += cost[tail_start - 1]
+        tail_start -= 1
+
+    middle = range(head_end, tail_start)
+    kept, used = [], 0
+    for k in middle:
+        if IMPORTANT_RE.search(lines[k]):
+            if used + cost[k] > mid_b:
+                break
+            kept.append(k)
+            used += cost[k]
+
+    out = lines[:head_end]
+    first_gap = True
+    prev = head_end - 1
+
+    def gap(count: int) -> None:
+        nonlocal first_gap
+        if count <= 0:
+            return
+        if first_gap:
+            out.append(
+                f"[... {count} lines omitted by tokentrim (output was ~{total} tokens). "
+                "Re-run with grep/head/tail or a narrower command if you need them ...]"
+            )
+            first_gap = False
+        else:
+            out.append(f"[... {count} lines omitted ...]")
+
+    for k in kept:
+        gap(k - prev - 1)
+        out.append(lines[k])
+        prev = k
+    gap(tail_start - prev - 1)
+    out.extend(lines[tail_start:])
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- #
+# pipeline
+# --------------------------------------------------------------------------- #
+def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" = None) -> str:
+    """Run the full pipeline on one piece of text (typically a tool output)."""
+    cfg = cfg or Config.from_level("balanced")
+    if cfg.strip_ansi:
+        text = strip_ansi(text)
+    if cfg.normalize_whitespace:
+        text = normalize_whitespace(text)
+    if cfg.minify_json:
+        text = minify_json(text, cfg.json_min_chars)
+    if cfg.collapse_repeats:
+        text = collapse_repeats(text, cfg.min_run, cfg.near_duplicates)
+    limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens
+    if limit:
+        text = truncate_middle(text, limit)
+    return text

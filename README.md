@@ -1,0 +1,58 @@
+# TokenTrim: cut AI agent costs, not AI agent quality
+
+> **Case study proposal (draft)** · Glasspaper Academy · Team: _Member 1, Member 2, Member 3_
+> Board: [GitHub Project](../../projects) · Plan: [planning.md](planning.md) · Usage: [docs/usage.md](docs/usage.md)
+
+## Subject
+AI coding agents (Claude Code, OpenCode, Copilot agents, Cursor) re-send the whole conversation
+to the model on every step. Most of that context is **tool output**: build logs, test runs, file
+listings and JSON. A lot of it is noise: colour codes, progress bars, repeated lines,
+pretty-printed JSON, the same file read twice, or 50,000-token logs where only three error lines
+matter. Teams pay for this noise on every request, and it also fills the model's context window.
+
+## Description
+**TokenTrim** is a proxy that sits between an AI agent and the LLM API. It compresses the
+tool output in every request before forwarding it, **without changing the model's
+instructions, the user's messages or the model's own reasoning**. The goal is to save 30–60%
+of input tokens **with the same task success rate**, and to measure that claim rather than assume it.
+
+- **Deterministic trimming** keeps provider prompt caching working, so it adds to the caching discount instead of cancelling it.
+- **Three levels:** `safe` (lossless), `balanced` (caps huge outputs but keeps head, tail and error lines) and `aggressive`.
+- **Dashboard** shows tokens and money saved per user, session and day.
+- **Quality guard** is an evaluation harness that replays real agent tasks with and without TokenTrim and compares the results.
+
+## Features
+| Must have | Should have | Nice to have |
+|---|---|---|
+| Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, smart truncation) | Hosted in **Azure Container Apps** with CI/CD deploy | **AI summarisation** of old tool outputs (Azure OpenAI) |
+| Proxy for Anthropic + OpenAI APIs, with streaming | Web dashboard for savings statistics | **LLM-as-judge** quality check of trimmed and untrimmed runs |
+| CLI (`trim`, `run`, `proxy`, `stats`) | Stats stored in Azure Table Storage | Per-tool rule configuration (YAML) |
+| Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success) | OpenCode / VS Code plugin |
+| Documentation | API keys in Azure Key Vault, monitoring in App Insights | Public Docker image / PyPI package |
+
+## Technical details
+```
+ AI agent ──HTTPS──▶ TokenTrim proxy (Azure Container Apps) ──▶ Anthropic / OpenAI / Azure OpenAI
+                         │  trim engine (Python)
+                         ├──▶ Azure Table Storage (usage stats) ──▶ Dashboard (FastAPI + HTMX)
+                         └──▶ Application Insights (logs, latency)
+```
+- **Language:** Python 3.9+, standard library core (no dependencies). FastAPI for the dashboard.
+- **AI inside the app:** Azure OpenAI (small model) summarises old tool outputs. An LLM judge scores answer quality in the evaluation harness.
+- **Azure:** Container Apps, Container Registry, Table Storage, Key Vault, Application Insights, Azure OpenAI.
+- **DevOps:** Git and GitHub, feature branches + pull requests with review, GitHub Actions (tests on every PR, deploy to Azure on `main`), GitHub Projects Kanban board.
+- **Testing:** `unittest` / pytest unit tests, proxy integration tests against a fake upstream, coverage target ≥ 80%.
+
+## Team & responsibilities
+| Member | Main area |
+|---|---|
+| Member 1 | Trimming engine, unit tests, benchmark harness |
+| Member 2 | Proxy, Docker, Azure infrastructure, CI/CD |
+| Member 3 | Dashboard, AI features (Azure OpenAI), evaluation |
+
+Progress and ownership are tracked on the Kanban board (issues labelled `must` / `should` / `nice`,
+one milestone per sprint) and in the progress log in [planning.md](planning.md).
+
+## Status
+A working prototype exists: trimming engine, proxy, CLI and 15 passing unit tests.
+Run `python3 -m unittest discover -s tests`.
