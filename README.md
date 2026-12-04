@@ -26,7 +26,7 @@ of input tokens **with the same task success rate**, and to measure that claim r
 |---|---|---|
 | Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, smart truncation) | Docker image, published by CI/CD to GitHub Container Registry | **AI summarisation** of old tool outputs (LLM via Anthropic/OpenAI API or local Ollama) |
 | Proxy for Anthropic + OpenAI APIs, with streaming | Web dashboard for savings statistics | **LLM-as-judge** quality check of trimmed and untrimmed runs |
-| CLI (`trim`, `run`, `proxy`, `stats`) | Stats stored in SQLite | Per-tool rule configuration (YAML) |
+| CLI (`trim`, `run`, `proxy`, `stats`, `ui`) + settings UI with live savings overview | Stats stored in SQLite | Per-tool rule configuration (YAML) |
 | Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success) | OpenCode / VS Code plugin |
 | Documentation | Request/latency logging and a health endpoint | Publish as a PyPI package |
 
@@ -54,5 +54,6 @@ Progress and ownership are tracked on the Kanban board (issues labelled `must` /
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
 
 ## Status
-A working prototype exists: trimming engine, proxy, CLI and 15 passing unit tests.
+A working prototype exists: trimming engine, proxy, CLI, a settings UI (`tokentrim ui`) where each
+trimming rule is a checkbox and the token and cost savings update live, and 27 passing unit tests.
 Run `python3 -m unittest discover -s tests`.

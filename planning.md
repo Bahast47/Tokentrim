@@ -37,3 +37,4 @@ updated, and the issue is moved to *Done* on the board.
 | Week | Done | Who | Notes |
 |---|---|---|---|
 | 49 | Prototype: trimming engine, proxy, CLI, 15 unit tests | | |
+| 49 | Settings UI: checkbox per rule, live token/cost overview, example inputs, settings shared with proxy (27 tests) | | |

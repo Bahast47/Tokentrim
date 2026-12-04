@@ -28,8 +28,11 @@ No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token count
 ## Usage
 
 ```sh
+# 0. Settings UI: tick the rules you want, see the savings live, save them for the proxy
+tokentrim ui                                         # opens http://127.0.0.1:8790
+
 # 1. Proxy: trims every request your agent sends (Anthropic, OpenAI chat & responses)
-tokentrim proxy --upstream https://api.anthropic.com --port 8787
+tokentrim proxy --upstream https://api.anthropic.com --port 8787   # uses the settings saved in the UI
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787     # then start your agent
 tokentrim stats                                      # total savings so far
 

@@ -72,28 +72,29 @@ def cmd_count(args) -> int:
 
 def cmd_proxy(args) -> int:
     from .proxy import serve
-    serve(args.upstream, args.port, _cfg(args), host=args.host, verbose=args.verbose)
+    from .settings import LiveConfig
+    if args.level is None and args.max_tokens is None:
+        cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
+    else:
+        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
+    serve(args.upstream, args.port, cfg, host=args.host, verbose=args.verbose)
+    return 0
+
+
+def cmd_ui(args) -> int:
+    from .ui import serve
+    serve(args.port, args.host, open_browser=not args.no_browser)
     return 0
 
 
 def cmd_stats(args) -> int:
-    from .proxy import STATS_FILE
-    if not os.path.exists(STATS_FILE):
+    from .settings import read_stats
+    s = read_stats()
+    if not s["requests"]:
         print("no stats yet (run the proxy first)")
         return 0
-    n = before = after = 0
-    with open(STATS_FILE) as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            n += 1
-            before += r["before"]
-            after += r["after"]
-    pct = 100.0 * (before - after) / before if before else 0.0
-    print(f"requests: {n:,}\ninput tokens before: ~{before:,}\ninput tokens after:  ~{after:,}\n"
-          f"saved: ~{before - after:,} ({pct:.1f}%)")
+    print(f"requests: {s['requests']:,}\ninput tokens before: ~{s['before']:,}\n"
+          f"input tokens after:  ~{s['after']:,}\nsaved: ~{s['saved']:,} ({s['percent']:.1f}%)")
     return 0
 
 
@@ -104,8 +105,9 @@ def main(argv=None) -> int:
 
     def common(sp, default_level="balanced"):
         sp.add_argument("-l", "--level", choices=LEVELS, default=default_level,
-                        help=f"safe = lossless-ish, balanced = + caps huge outputs, aggressive = + shrinks old history "
-                             f"(default: {default_level})")
+                        help="safe = lossless-ish, balanced = + caps huge outputs, aggressive = + shrinks old history "
+                             + (f"(default: {default_level})" if default_level else
+                                "(default: settings saved in `tokentrim ui`, else balanced)"))
         sp.add_argument("-m", "--max-tokens", type=int, help="cap per tool output (overrides level default)")
         sp.add_argument("-q", "--quiet", action="store_true", help="no stats on stderr")
 
@@ -134,8 +136,14 @@ def main(argv=None) -> int:
     sp.add_argument("--port", type=int, default=8787)
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("-v", "--verbose", action="store_true")
-    common(sp)
+    common(sp, default_level=None)
     sp.set_defaults(func=cmd_proxy)
+
+    sp = sub.add_parser("ui", help="open the settings & savings overview in your browser")
+    sp.add_argument("--port", type=int, default=8790)
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--no-browser", action="store_true")
+    sp.set_defaults(func=cmd_ui)
 
     sp = sub.add_parser("stats", help="show total savings recorded by the proxy")
     sp.set_defaults(func=cmd_stats)

@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenTrim · Settings & savings</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1c2330; --muted: #667085; --line: #e4e7ec;
+    --accent: #2563eb; --accent-soft: #e8efff; --good: #16a34a; --good-soft: #dcfce7;
+    --warn: #b45309; --warn-soft: #fef3c7; --bar: #cbd5e1; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #171a21; --text: #e6e8ee; --muted: #98a2b3; --line: #2a2f3a;
+      --accent: #6b9bff; --accent-soft: #1c2740; --good: #4ade80; --good-soft: #13301f;
+      --warn: #fbbf24; --warn-soft: #3a2c0b; --bar: #3a4252; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 28px; border-bottom: 1px solid var(--line);
+           background: var(--card); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); }
+  header .pill { margin-left: auto; background: var(--good-soft); color: var(--good); padding: 6px 12px;
+                 border-radius: 999px; font-weight: 600; display: none; }
+  main { display: grid; grid-template-columns: 370px 1fr; gap: 20px; padding: 20px 28px; max-width: 1500px; margin: auto; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 20px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; }
+  .card .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .presets { display: flex; gap: 6px; margin-bottom: 14px; }
+  .presets button { flex: 1; padding: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+                    border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .presets button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .feature { display: grid; grid-template-columns: 22px 1fr; gap: 4px 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .feature input[type=checkbox] { width: 17px; height: 17px; margin-top: 2px; accent-color: var(--accent); cursor: pointer; }
+  .feature label { font-weight: 600; cursor: pointer; }
+  .feature .desc { grid-column: 2; color: var(--muted); font-size: 12.5px; }
+  .feature .extra { grid-column: 2; display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+  .badge { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; }
+  .badge.ok { background: var(--good-soft); color: var(--good); }
+  .badge.lossy { background: var(--warn-soft); color: var(--warn); }
+  input[type=number] { width: 90px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px;
+                       background: var(--bg); color: var(--text); }
+  .btn { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+         font-weight: 600; cursor: pointer; }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .field { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; gap: 10px; }
+  .muted { color: var(--muted); }
+  select { padding: 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  textarea { width: 100%; min-height: 190px; resize: vertical; font: 12px/1.4 var(--mono); padding: 10px;
+             border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); margin-top: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .stat .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .stat .v { font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .stat.saved { background: var(--good-soft); border-color: transparent; }
+  .stat.saved .v { color: var(--good); }
+  .compare { margin: 16px 0 4px; }
+  .compare .track { height: 12px; background: var(--bar); border-radius: 6px; overflow: hidden; margin: 4px 0 10px; }
+  .compare .fill { height: 100%; background: var(--accent); border-radius: 6px; transition: width .3s; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 110px; }
+  td.barcell { width: 40%; }
+  .mini { height: 8px; background: var(--good); border-radius: 4px; min-width: 2px; transition: width .3s; }
+  tr.off td { color: var(--muted); opacity: .6; }
+  .cost { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 6px; }
+  .cost .stat .v { font-size: 20px; }
+  .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 1200px) { .previews { grid-template-columns: 1fr; } }
+  pre { margin: 6px 0 0; max-height: 460px; overflow: auto; font: 11.5px/1.4 var(--mono); background: var(--bg);
+        border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap; word-break: break-word; }
+  .mode { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .toast { color: var(--good); font-weight: 600; font-size: 12.5px; }
+  .error { color: #dc2626; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✂️ TokenTrim</h1>
+  <span class="sub">Choose what to trim and see how many tokens you save</span>
+  <span class="pill" id="proxyPill"></span>
+</header>
+
+<main>
+  <!-- ======================= left: settings ======================= -->
+  <aside>
+    <section class="card">
+      <h2>Settings</h2>
+      <p class="hint">Start from a preset, then tick the boxes you want. The results update live.</p>
+      <div class="presets" id="presets"></div>
+      <div id="features"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="saveBtn">Use these settings in the proxy</button>
+        <span id="saveMsg" class="toast"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Cost assumptions</h2>
+      <p class="hint">Agents re-send the whole conversation on every step, so text that is saved once is
+        saved again on every later step.</p>
+      <div class="field"><span>Price per 1M input tokens ($)</span><input type="number" id="price" value="3" min="0" step="0.25"></div>
+      <div class="field"><span>Times this context is sent <span class="muted">(agent steps)</span></span><input type="number" id="sends" value="20" min="1"></div>
+      <div class="field"><span>Sessions per month</span><input type="number" id="sessions" value="200" min="0"></div>
+      <p class="hint" style="margin:8px 0 0">Prompt caching can discount repeated input by up to ~90%.
+        TokenTrim trims deterministically, so caching keeps working on top of these savings.</p>
+    </section>
+  </aside>
+
+  <!-- ======================= right: input + results ======================= -->
+  <section>
+    <section class="card">
+      <div class="row">
+        <h2 style="margin-right:auto">Input</h2>
+        <span class="mode" id="mode">–</span>
+      </div>
+      <p class="hint">Paste a tool output (build log, test run, JSON…) or a full API request / conversation JSON.</p>
+      <div class="row">
+        <select id="sample"><option value="">Load an example…</option></select>
+        <label class="btn ghost" style="cursor:pointer">Open file…<input type="file" id="file" hidden></label>
+        <button class="btn ghost" id="clear">Clear</button>
+      </div>
+      <textarea id="input" spellcheck="false" placeholder="Paste text here…"></textarea>
+      <div id="err" class="error"></div>
+    </section>
+
+    <section class="card">
+      <h2>Overview</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Before</div><div class="v" id="before">–</div></div>
+        <div class="stat"><div class="k">After</div><div class="v" id="after">–</div></div>
+        <div class="stat saved"><div class="k">Saved</div><div class="v" id="saved">–</div></div>
+      </div>
+      <div class="compare">
+        <div class="muted">Before</div><div class="track"><div class="fill" style="width:100%"></div></div>
+        <div class="muted">After</div><div class="track"><div class="fill" id="afterBar" style="width:100%"></div></div>
+      </div>
+
+      <h2 style="margin-top:18px">What each setting saves</h2>
+      <table id="breakdown"></table>
+
+      <h2 style="margin-top:22px">Estimated savings</h2>
+      <div class="cost">
+        <div class="stat"><div class="k">Per session</div><div class="v" id="tokSession">–</div><div class="muted" id="usdSession"></div></div>
+        <div class="stat"><div class="k">Per month</div><div class="v" id="tokMonth">–</div><div class="muted" id="usdMonth"></div></div>
+        <div class="stat saved"><div class="k">Money saved / month</div><div class="v" id="usdMonthBig">–</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Preview</h2>
+      <p class="hint">What the model would see. ␛ marks invisible colour codes in the original.</p>
+      <div class="previews">
+        <div><b>Before</b> <span class="muted" id="beforeInfo"></span><pre id="prevBefore"></pre></div>
+        <div><b>After</b> <span class="muted" id="afterInfo"></span><pre id="prevAfter"></pre></div>
+      </div>
+    </section>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const usd = (n) => "$" + (n >= 100 ? fmt(n) : n.toFixed(n >= 1 ? 2 : 4));
+const PREVIEW_CHARS = 60000;
+let meta = null, timer = null, seq = 0, last = null;
+
+function visible(text) {
+  const t = text.length > PREVIEW_CHARS ? text.slice(0, PREVIEW_CHARS) + "\n\n… (preview cut, full text still analysed)" : text;
+  return t.replace(/\x1b/g, "␛").replace(/\r/g, "␍");
+}
+
+// ---------- settings form ----------
+function renderFeatures() {
+  const box = $("#features");
+  for (const f of meta.features) {
+    const div = document.createElement("div");
+    div.className = "feature";
+    div.innerHTML = `<input type="checkbox" id="f_${f.key}">
+      <label for="f_${f.key}">${f.label}<span class="badge ${f.lossless ? "ok" : "lossy"}">${f.lossless ? "lossless" : "lossy"}</span></label>
+      <div class="desc">${f.description}</div>`;
+    if (f.key === "max_tool_tokens") {
+      div.innerHTML += `<div class="extra">Limit per output <input type="number" id="cap" min="50" step="500"> tokens</div>`;
+    }
+    if (f.key === "shrink_old_tool_results") {
+      div.innerHTML += `<div class="extra">Keep last <input type="number" id="keepRecent" min="1"> messages,
+        shrink older outputs to <input type="number" id="oldTokens" min="50" step="100"> tokens</div>`;
+    }
+    box.appendChild(div);
+  }
+  const presets = $("#presets");
+  for (const name of [...Object.keys(meta.presets), "custom"]) {
+    const b = document.createElement("button");
+    b.textContent = name[0].toUpperCase() + name.slice(1);
+    b.dataset.preset = name;
+    if (name === "custom") b.disabled = true;
+    else b.onclick = () => { applySettings(meta.presets[name]); changed(); };
+    presets.appendChild(b);
+  }
+  box.addEventListener("input", changed);
+}
+
+function getSettings() {
+  const s = {};
+  for (const f of meta.features) s[f.key] = $(`#f_${f.key}`).checked;
+  s.max_tool_tokens = s.max_tool_tokens ? Number($("#cap").value) || 12000 : null;
+  s.keep_recent_messages = Number($("#keepRecent").value) || 8;
+  s.old_tool_tokens = Number($("#oldTokens").value) || 800;
+  return s;
+}
+
+function applySettings(s) {
+  for (const f of meta.features) $(`#f_${f.key}`).checked = !!s[f.key];
+  if (s.max_tool_tokens) $("#cap").value = s.max_tool_tokens;
+  else if (!$("#cap").value) $("#cap").value = 12000;
+  $("#keepRecent").value = s.keep_recent_messages || 8;
+  $("#oldTokens").value = s.old_tool_tokens || 800;
+}
+
+function markPreset() {
+  const cur = getSettings();
+  let match = "custom";
+  for (const [name, p] of Object.entries(meta.presets)) {
+    const same = meta.features.every((f) => {
+      if (f.key === "max_tool_tokens") return (p.max_tool_tokens || null) === (cur.max_tool_tokens || null);
+      return !!p[f.key] === !!cur[f.key];
+    }) && (!cur.shrink_old_tool_results || (p.keep_recent_messages === cur.keep_recent_messages && p.old_tool_tokens === cur.old_tool_tokens));
+    if (same) { match = name; break; }
+  }
+  document.querySelectorAll("#presets button").forEach((b) => b.classList.toggle("active", b.dataset.preset === match));
+}
+
+// ---------- analysis ----------
+function changed() {
+  markPreset();
+  $("#saveMsg").textContent = "";
+  clearTimeout(timer);
+  timer = setTimeout(run, 250);
+}
+
+async function run() {
+  const text = $("#input").value;
+  const id = ++seq;
+  if (!text.trim()) { render(null); return; }
+  try {
+    const r = await fetch("/api/trim", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, settings: getSettings() }) });
+    const data = await r.json();
+    if (id !== seq) return;               // a newer request is on its way
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    $("#err").textContent = "";
+    render(data, text);
+  } catch (e) {
+    if (id === seq) $("#err").textContent = "Error: " + e.message;
+  }
+}
+
+function render(d, text) {
+  last = d;
+  if (!d) {
+    for (const id of ["before", "after", "saved", "tokSession", "tokMonth", "usdMonthBig"]) $("#" + id).textContent = "–";
+    $("#breakdown").innerHTML = ""; $("#prevBefore").textContent = ""; $("#prevAfter").textContent = "";
+    $("#mode").textContent = "–"; $("#usdSession").textContent = $("#usdMonth").textContent = "";
+    return;
+  }
+  $("#mode").textContent = d.mode === "conversation" ? `Full conversation · ${d.messages} messages` : "Tool output text";
+  $("#before").textContent = fmt(d.tokens_before);
+  $("#after").textContent = fmt(d.tokens_after);
+  $("#saved").textContent = `${fmt(d.saved)} (${d.percent}%)`;
+  $("#afterBar").style.width = (d.tokens_before ? (100 * d.tokens_after / d.tokens_before) : 100) + "%";
+
+  const rows = d.steps.map((s) => {
+    const w = d.tokens_before ? Math.max(0, 100 * s.saved / d.tokens_before) : 0;
+    const pct = d.tokens_before ? (100 * s.saved / d.tokens_before).toFixed(1) : "0.0";
+    return `<tr class="${s.enabled ? "" : "off"}"><td>${s.label}</td>
+      <td class="barcell">${s.enabled ? `<div class="mini" style="width:${w}%"></div>` : "off"}</td>
+      <td class="num">${s.enabled ? "−" + fmt(s.saved) : "–"}</td><td class="num">${s.enabled ? pct + "%" : ""}</td></tr>`;
+  });
+  $("#breakdown").innerHTML = rows.join("");
+
+  if (text !== undefined) {
+    $("#prevBefore").textContent = visible(text);
+    $("#prevAfter").textContent = visible(d.output);
+    $("#beforeInfo").textContent = `${fmt(d.tokens_before)} tokens`;
+    $("#afterInfo").textContent = `${fmt(d.tokens_after)} tokens`;
+  }
+  updateCost();
+}
+
+function updateCost() {
+  if (!last) return;
+  const price = Number($("#price").value) || 0, sends = Number($("#sends").value) || 1;
+  const sessions = Number($("#sessions").value) || 0;
+  const perSession = last.saved * sends, perMonth = perSession * sessions;
+  $("#tokSession").textContent = fmt(perSession) + " tok";
+  $("#usdSession").textContent = usd(perSession / 1e6 * price);
+  $("#tokMonth").textContent = fmt(perMonth) + " tok";
+  $("#usdMonth").textContent = usd(perMonth / 1e6 * price);
+  $("#usdMonthBig").textContent = usd(perMonth / 1e6 * price);
+}
+
+// ---------- input sources ----------
+async function loadSample(id) {
+  if (!id) return;
+  const d = await (await fetch("/api/samples/" + id)).json();
+  $("#input").value = d.text;
+  changed();
+}
+
+async function loadStats() {
+  try {
+    const s = await (await fetch("/api/stats")).json();
+    const pill = $("#proxyPill");
+    if (s.requests) {
+      pill.style.display = "block";
+      pill.textContent = `Proxy: ${fmt(s.saved)} tokens saved (${s.percent.toFixed(1)}%) over ${fmt(s.requests)} requests`;
+    }
+  } catch (e) { /* UI works without the proxy */ }
+}
+
+async function init() {
+  meta = await (await fetch("/api/meta")).json();
+  renderFeatures();
+  applySettings(meta.saved || meta.presets.balanced);
+  markPreset();
+  for (const s of meta.samples) $("#sample").add(new Option(s.name, s.id));
+  $("#sample").onchange = (e) => loadSample(e.target.value);
+  $("#input").addEventListener("input", () => { $("#sample").value = ""; changed(); });
+  $("#clear").onclick = () => { $("#input").value = ""; $("#sample").value = ""; changed(); };
+  $("#file").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (f) { $("#input").value = await f.text(); $("#sample").value = ""; changed(); }
+    e.target.value = "";
+  };
+  for (const id of ["price", "sends", "sessions"]) $("#" + id).addEventListener("input", updateCost);
+  $("#saveBtn").onclick = async () => {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: getSettings() }) });
+    const d = await r.json();
+    $("#saveMsg").textContent = r.ok ? "Saved ✓ the proxy uses these now" : "Error: " + d.error;
+  };
+  $("#sample").value = "conversation";
+  loadSample("conversation");
+  loadStats();
+  setInterval(loadStats, 5000);
+}
+init();
+</script>
+</body>
+</html>

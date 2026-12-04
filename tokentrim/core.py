@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 try:  # optional: exact counts when tiktoken is installed
     import tiktoken  # type: ignore
@@ -63,6 +63,29 @@ class Config:
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
 
+    def to_dict(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Config":
+        """Build a config from (possibly partial / user supplied) settings, with type checks."""
+        base = cls.from_level("balanced").to_dict()
+        base["level"] = "custom"
+        for f in fields(cls):
+            if f.name not in data:
+                continue
+            value = data[f.name]
+            default = base[f.name]
+            if f.name == "level":
+                base["level"] = str(value)
+            elif f.name == "max_tool_tokens":
+                base[f.name] = None if value in (None, "", False, 0) else max(int(value), 50)
+            elif isinstance(default, bool):
+                base[f.name] = bool(value)
+            elif isinstance(default, int):
+                base[f.name] = max(int(value), 1)
+        return cls(**base)
+
 
 # --------------------------------------------------------------------------- #
 # individual transforms
@@ -107,8 +130,8 @@ def minify_json(text: str, min_chars: int = 200) -> str:
 _DIGITS = re.compile(r"\d+")
 
 
-def collapse_repeats(text: str, min_run: int = 3, near: bool = False) -> str:
-    """Collapse runs of identical lines (and optionally lines differing only by numbers)."""
+def collapse_repeats(text: str, min_run: int = 3, near: bool = False, exact: bool = True) -> str:
+    """Collapse runs of identical lines and/or lines differing only by numbers."""
     lines = text.split("\n")
     out = []
     i, n = 0, len(lines)
@@ -119,7 +142,7 @@ def collapse_repeats(text: str, min_run: int = 3, near: bool = False) -> str:
             j += 1
         run = j - i
         marker = f"[previous line repeated {run - 1} more times]"
-        if run >= min_run and line.strip() and len(line) * (run - 1) > len(marker):
+        if exact and run >= min_run and line.strip() and len(line) * (run - 1) > len(marker):
             out.extend((line, marker))
             i = j
             continue
@@ -232,8 +255,8 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
         text = normalize_whitespace(text)
     if cfg.minify_json:
         text = minify_json(text, cfg.json_min_chars)
-    if cfg.collapse_repeats:
-        text = collapse_repeats(text, cfg.min_run, cfg.near_duplicates)
+    if cfg.collapse_repeats or cfg.near_duplicates:
+        text = collapse_repeats(text, cfg.min_run, cfg.near_duplicates, exact=cfg.collapse_repeats)
     limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens
     if limit:
         text = truncate_middle(text, limit)

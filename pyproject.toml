@@ -18,3 +18,6 @@ tokentrim = "tokentrim.cli:main"
 
 [tool.setuptools]
 packages = ["tokentrim"]
+
+[tool.setuptools.package-data]
+tokentrim = ["ui.html"]

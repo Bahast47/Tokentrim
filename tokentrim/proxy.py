@@ -19,8 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import Config
 from .messages import trim_request
-
-STATS_FILE = os.path.expanduser("~/.tokentrim/stats.jsonl")
+from .settings import STATS_FILE, LiveConfig
 _TRIM_PATHS = re.compile(r"/(messages|chat/completions|responses)(/count_tokens)?/?$")
 _HOP = {"host", "content-length", "connection", "keep-alive", "proxy-connection",
         "transfer-encoding", "te", "trailer", "upgrade", "accept-encoding"}
@@ -51,8 +50,10 @@ def _record(path: str, res) -> None:
         pass
 
 
-def make_handler(upstream: str, cfg: Config, verbose: bool = False):
+def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = False):
+    """cfg is a fixed Config, or a LiveConfig that follows the settings saved from the UI."""
     upstream = upstream.rstrip("/")
+    current = cfg.get if isinstance(cfg, LiveConfig) else (lambda: cfg)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -81,7 +82,7 @@ def make_handler(upstream: str, cfg: Config, verbose: bool = False):
             if (body and method == "POST" and _TRIM_PATHS.search(path_only)
                     and not self.headers.get("Content-Encoding")):
                 try:
-                    res = trim_request(json.loads(body), cfg)
+                    res = trim_request(json.loads(body), current())
                     body = json.dumps(res.body, ensure_ascii=False).encode("utf-8")
                     _record(path_only, res)
                 except Exception as e:  # never break the agent: fall back to original body
@@ -126,10 +127,11 @@ def make_handler(upstream: str, cfg: Config, verbose: bool = False):
     return Handler
 
 
-def serve(upstream: str, port: int, cfg: Config, host: str = "127.0.0.1", verbose: bool = False) -> None:
+def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127.0.0.1", verbose: bool = False) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose))
     server.daemon_threads = True
-    sys.stderr.write(f"[tokentrim] level={cfg.level}  http://{host}:{port} -> {upstream}\n")
+    mode = "saved UI settings (live)" if isinstance(cfg, LiveConfig) else f"level={cfg.level}"
+    sys.stderr.write(f"[tokentrim] {mode}  http://{host}:{port} -> {upstream}\n")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
