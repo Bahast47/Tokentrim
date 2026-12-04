@@ -193,11 +193,19 @@ def truncate_middle(text: str, max_tokens: int) -> str:
     if estimate_tokens(text) <= max_tokens:
         return text
 
-    # 2. head 40% / tail 40% / important middle lines 20%
-    head_b = int(max_tokens * 0.4)
-    tail_b = int(max_tokens * 0.4)
-    mid_b = max_tokens - head_b - tail_b
+    # 2. error/warning lines first (up to 40%), then split the rest between head and tail.
+    #    Room is reserved for the "lines omitted" notes so the result stays under the limit.
+    budget = max(max_tokens - 45, max_tokens // 2)
     cost = [estimate_tokens(l) + 1 for l in lines]
+    important, mid_b = [], 0
+    for k, line in enumerate(lines):
+        if IMPORTANT_RE.search(line):
+            if mid_b + cost[k] > budget * 0.4:
+                break
+            important.append(k)
+            mid_b += cost[k]
+    head_b = (budget - mid_b) // 2
+    tail_b = budget - mid_b - head_b
 
     head_end, used = 0, 0
     while head_end < len(lines) and used + cost[head_end] <= head_b:
@@ -208,14 +216,7 @@ def truncate_middle(text: str, max_tokens: int) -> str:
         used += cost[tail_start - 1]
         tail_start -= 1
 
-    middle = range(head_end, tail_start)
-    kept, used = [], 0
-    for k in middle:
-        if IMPORTANT_RE.search(lines[k]):
-            if used + cost[k] > mid_b:
-                break
-            kept.append(k)
-            used += cost[k]
+    kept = [k for k in important if head_end <= k < tail_start]
 
     out = lines[:head_end]
     first_gap = True

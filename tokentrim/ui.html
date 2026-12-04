@@ -76,6 +76,22 @@
   .mode { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .toast { color: var(--good); font-weight: 600; font-size: 12.5px; }
   .error { color: #dc2626; font-weight: 600; }
+  .ftitle { display: flex; align-items: center; gap: 6px; }
+  .qbtn { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg);
+          color: var(--muted); font-weight: 700; font-size: 12px; line-height: 1; cursor: pointer; padding: 0; flex: none; }
+  .qbtn:hover, .qbtn:focus-visible { background: var(--accent); border-color: var(--accent); color: #fff; outline: none; }
+  dialog { width: min(820px, 94vw); border: 1px solid var(--line); border-radius: 14px; padding: 0;
+           background: var(--card); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(10, 14, 22, .55); }
+  .dbody { padding: 20px 22px 22px; }
+  .dhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .dhead h3 { margin: 0; font-size: 17px; }
+  .dclose { margin-left: auto; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
+  .tipbox { border-radius: 8px; padding: 9px 12px; font-size: 13px; margin: 12px 0 16px; }
+  .tipbox.ok { background: var(--good-soft); color: var(--good); }
+  .tipbox.lossy { background: var(--warn-soft); color: var(--warn); }
+  .dsaving { margin: 12px 0 0; font-weight: 600; color: var(--good); }
+  dialog pre { max-height: 300px; }
 </style>
 </head>
 <body>
@@ -162,6 +178,23 @@
   </section>
 </main>
 
+<dialog id="help" aria-labelledby="hTitle">
+  <div class="dbody">
+    <div class="dhead">
+      <h3 id="hTitle"></h3><span id="hBadge" class="badge"></span>
+      <button class="dclose" id="hClose" aria-label="Close">×</button>
+    </div>
+    <div id="hDetails"></div>
+    <div id="hTip" class="tipbox"></div>
+    <b>Example</b>
+    <div class="previews" style="margin-top:6px">
+      <div><span class="muted">Before</span> <span class="muted" id="hTb"></span><pre id="hBefore"></pre></div>
+      <div><span class="muted">After</span> <span class="muted" id="hTa"></span><pre id="hAfter"></pre></div>
+    </div>
+    <p class="dsaving" id="hSaving"></p>
+  </div>
+</dialog>
+
 <script>
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
@@ -181,7 +214,10 @@ function renderFeatures() {
     const div = document.createElement("div");
     div.className = "feature";
     div.innerHTML = `<input type="checkbox" id="f_${f.key}">
-      <label for="f_${f.key}">${f.label}<span class="badge ${f.lossless ? "ok" : "lossy"}">${f.lossless ? "lossless" : "lossy"}</span></label>
+      <div class="ftitle">
+        <label for="f_${f.key}">${f.label}<span class="badge ${f.lossless ? "ok" : "lossy"}">${f.lossless ? "lossless" : "lossy"}</span></label>
+        <button type="button" class="qbtn" data-help="${f.key}" title="What does this do?" aria-label="Explain ${f.label}">?</button>
+      </div>
       <div class="desc">${f.description}</div>`;
     if (f.key === "max_tool_tokens") {
       div.innerHTML += `<div class="extra">Limit per output <input type="number" id="cap" min="50" step="500"> tokens</div>`;
@@ -202,6 +238,28 @@ function renderFeatures() {
     presets.appendChild(b);
   }
   box.addEventListener("input", changed);
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest(".qbtn");
+    if (b) { e.preventDefault(); openHelp(b.dataset.help); }
+  });
+}
+
+function openHelp(key) {
+  const f = meta.features.find((x) => x.key === key), h = f.help;
+  $("#hTitle").textContent = f.label;
+  $("#hBadge").className = "badge " + (f.lossless ? "ok" : "lossy");
+  $("#hBadge").textContent = f.lossless ? "lossless" : "lossy";
+  $("#hDetails").textContent = h.details;
+  $("#hTip").className = "tipbox " + (f.lossless ? "ok" : "lossy");
+  $("#hTip").textContent = h.tip;
+  $("#hBefore").textContent = visible(h.before);
+  $("#hAfter").textContent = visible(h.after);
+  const counted = h.tokens_before !== undefined;
+  $("#hTb").textContent = counted ? `· ${fmt(h.tokens_before)} tokens` : "";
+  $("#hTa").textContent = counted ? `· ${fmt(h.tokens_after)} tokens` : "";
+  const pct = counted && h.tokens_before ? Math.round(100 * (h.tokens_before - h.tokens_after) / h.tokens_before) : 0;
+  $("#hSaving").textContent = counted ? `Saves ${fmt(h.tokens_before - h.tokens_after)} tokens (${pct}%) in this example.` : (h.saving || "");
+  $("#help").showModal();
 }
 
 function getSettings() {
@@ -336,6 +394,8 @@ async function init() {
     if (f) { $("#input").value = await f.text(); $("#sample").value = ""; changed(); }
     e.target.value = "";
   };
+  $("#hClose").onclick = () => $("#help").close();
+  $("#help").addEventListener("click", (e) => { if (e.target === $("#help")) $("#help").close(); });
   for (const id of ["price", "sends", "sessions"]) $("#" + id).addEventListener("input", updateCost);
   $("#saveBtn").onclick = async () => {
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },

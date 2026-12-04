@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import settings
-from .analyze import FEATURES, analyze
+from .analyze import FEATURES, analyze, feature_help
 from .core import LEVELS, Config
 from .samples import SAMPLES
 
@@ -54,8 +54,10 @@ class UIHandler(BaseHTTPRequestHandler):
                 self._send(200, f.read(), "text/html; charset=utf-8")
         elif path == "/api/meta":
             saved = settings.load_saved()
+            helps = feature_help()
             self._json({
-                "features": [{"key": k, "label": l, "description": d, "lossless": ls} for k, l, d, ls in FEATURES],
+                "features": [{"key": k, "label": l, "description": d, "lossless": ls, "help": helps[k]}
+                             for k, l, d, ls in FEATURES],
                 "presets": {lvl: Config.from_level(lvl).to_dict() for lvl in LEVELS},
                 "saved": saved.to_dict() if saved else None,
                 "samples": [{"id": k, "name": v[0]} for k, v in SAMPLES.items()],
