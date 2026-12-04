@@ -13,15 +13,15 @@ M1/M2/M3 = Member 1/2/3 (see [README](README.md)).
 | 1–2 | 4 – 17 Jan | 1 | Harden trimming engine: configurable rules, exact token counting, test coverage ≥ 80% | M1 |
 | | | | Proxy: Anthropic + OpenAI chat/responses, streaming, error handling | M2 |
 | | | | Dashboard wireframes + FastAPI skeleton | M3 |
-| 3–4 | 18 – 31 Jan | 2 | Dockerfile, storage abstraction for stats (local file / Azure Table) | M2 |
+| 3–4 | 18 – 31 Jan | 2 | Dockerfile, stats stored in SQLite | M2 |
 | | | | Record real agent sessions as test data | M1 |
 | | | | Dashboard: savings per day / session | M3 |
-| 5–6 | 1 – 14 Feb | 3 | **Azure:** Container Apps, Container Registry, Key Vault, Table Storage, App Insights. GitHub Actions deploys `main` | M2 |
-| | | | **Mid-term demo:** proxy running in Azure with a live agent | All |
+| 5–6 | 1 – 14 Feb | 3 | **CD:** GitHub Actions builds and publishes the Docker image to GitHub Container Registry on `main`. Health endpoint + structured logging | M2 |
+| | | | **Mid-term demo:** proxy running in Docker with a live agent | All |
 | 7–8 | 15 – 28 Feb | 4 | Benchmark harness: replay sessions, measure tokens saved per level | M1 |
-| | | | Dashboard deployed to Azure, simple authentication | M3 |
+| | | | Dashboard served from the same container, reading SQLite | M3 |
 | 9–10 | 1 – 14 Mar | 5 | Quality evaluation: run real tasks with and without TokenTrim and compare success | M1, M3 |
-| | | | **AI feature:** Azure OpenAI summarisation of old tool outputs (opt-in level) | M3 |
+| | | | **AI feature:** LLM summarisation of old tool outputs (opt-in level, Anthropic/OpenAI/Ollama) | M3 |
 | 11–12 | 15 – 28 Mar | 6 | LLM-as-judge quality guard, cost report in dashboard | M3 |
 | | | | Security review (key handling, logging), load/latency test | M2 |
 | 13 | 29 Mar – 4 Apr | – | Easter (reduced capacity): buffer for delays | – |

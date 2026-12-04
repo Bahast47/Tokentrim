@@ -24,31 +24,31 @@ of input tokens **with the same task success rate**, and to measure that claim r
 ## Features
 | Must have | Should have | Nice to have |
 |---|---|---|
-| Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, smart truncation) | Hosted in **Azure Container Apps** with CI/CD deploy | **AI summarisation** of old tool outputs (Azure OpenAI) |
+| Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, smart truncation) | Docker image, published by CI/CD to GitHub Container Registry | **AI summarisation** of old tool outputs (LLM via Anthropic/OpenAI API or local Ollama) |
 | Proxy for Anthropic + OpenAI APIs, with streaming | Web dashboard for savings statistics | **LLM-as-judge** quality check of trimmed and untrimmed runs |
-| CLI (`trim`, `run`, `proxy`, `stats`) | Stats stored in Azure Table Storage | Per-tool rule configuration (YAML) |
+| CLI (`trim`, `run`, `proxy`, `stats`) | Stats stored in SQLite | Per-tool rule configuration (YAML) |
 | Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success) | OpenCode / VS Code plugin |
-| Documentation | API keys in Azure Key Vault, monitoring in App Insights | Public Docker image / PyPI package |
+| Documentation | Request/latency logging and a health endpoint | Publish as a PyPI package |
 
 ## Technical details
 ```
- AI agent ──HTTPS──▶ TokenTrim proxy (Azure Container Apps) ──▶ Anthropic / OpenAI / Azure OpenAI
+ AI agent ──HTTP──▶ TokenTrim proxy (Docker / local) ──HTTPS──▶ Anthropic / OpenAI API
                          │  trim engine (Python)
-                         ├──▶ Azure Table Storage (usage stats) ──▶ Dashboard (FastAPI + HTMX)
-                         └──▶ Application Insights (logs, latency)
+                         ├──▶ SQLite (usage stats) ──▶ Dashboard (FastAPI + HTMX)
+                         └──▶ structured logs (latency, errors)
 ```
 - **Language:** Python 3.9+, standard library core (no dependencies). FastAPI for the dashboard.
-- **AI inside the app:** Azure OpenAI (small model) summarises old tool outputs. An LLM judge scores answer quality in the evaluation harness.
-- **Azure:** Container Apps, Container Registry, Table Storage, Key Vault, Application Insights, Azure OpenAI.
-- **DevOps:** Git and GitHub, feature branches + pull requests with review, GitHub Actions (tests on every PR, deploy to Azure on `main`), GitHub Projects Kanban board.
+- **AI inside the app:** a small, cheap LLM (Anthropic/OpenAI API, or a local model via Ollama) summarises old tool outputs. An LLM judge scores answer quality in the evaluation harness.
+- **Runs locally:** one Docker container (proxy + dashboard), SQLite for stats. No cloud account is needed; API keys stay on the user's machine.
+- **DevOps:** Git and GitHub, feature branches + pull requests with review, GitHub Actions (tests on every PR, build and publish the Docker image to GitHub Container Registry on `main`), GitHub Projects Kanban board.
 - **Testing:** `unittest` / pytest unit tests, proxy integration tests against a fake upstream, coverage target ≥ 80%.
 
 ## Team & responsibilities
 | Member | Main area |
 |---|---|
 | Member 1 | Trimming engine, unit tests, benchmark harness |
-| Member 2 | Proxy, Docker, Azure infrastructure, CI/CD |
-| Member 3 | Dashboard, AI features (Azure OpenAI), evaluation |
+| Member 2 | Proxy, Docker, CI/CD |
+| Member 3 | Dashboard, AI features (LLM summarisation), evaluation |
 
 Progress and ownership are tracked on the Kanban board (issues labelled `must` / `should` / `nice`,
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
