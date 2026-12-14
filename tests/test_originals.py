@@ -36,7 +36,7 @@ class Originals(unittest.TestCase):
         self.assertIn("ERROR: module_2999.py failed", out)
         oid = _id(out)
         self.assertEqual(originals.load(oid), LOG)       # nothing lossless changed this log
-        self.assertTrue(out.endswith("--grep PATTERN for a part)]"))
+        self.assertTrue(out.endswith("(--lines A-B, --grep TEXT)]"))
 
     def test_same_output_same_note(self):                  # deterministic -> prompt cache keeps working
         cfg = Config.from_level("balanced")

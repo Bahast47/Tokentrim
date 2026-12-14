@@ -452,7 +452,8 @@ HELP = {
                    "times, the first and the last line are kept with a count of the rest. A line with "
                    "different words stays: the one error between a thousand INFO lines, the one pod in "
                    "CrashLoopBackOff, the one refunded order.",
-        "tip": "Lossy, but what makes a line different is never folded, and error/warning lines always stay. "
+        "tip": "Lossy, but what makes a line different is never folded, and error lines always stay "
+               "(look-alike warnings repeated 8+ times are counted; stack traces keep their top 3 frames). "
                "Not used on code or diffs. The full output is saved for `tokentrim show`.",
         "examples": [
             {"kind": "simple", "title": "A bus timetable",

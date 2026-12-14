@@ -136,8 +136,9 @@ class JsonTables(unittest.TestCase):
         text = json.dumps(self.DATA, indent=2)
         out = json_tables(text)
         tab = self._parse(out)
-        self.assertEqual(tab["data"]["__columns__"],
-                         ["id", "email", "active", "roles", "address.city", "address.geo.lat", "address.geo.lon", "note"])
+        self.assertEqual(tab["data"]["__columns__"], ["id", "email", "active", "roles"])
+        self.assertEqual(tab["data"]["__same__"], {"address.city": "Oslo", "address.geo.lat": 59.9,
+                                                   "address.geo.lon": 10.7, "note": None})
         self.assertEqual(json_tables_restore(tab), self.DATA)
         self.assertLess(len(out), 0.6 * len(json.dumps(self.DATA, separators=(",", ":"))))
 

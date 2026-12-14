@@ -74,8 +74,7 @@ def load(oid: str, directory: "str | None" = None) -> "str | None":
 
 
 def note(oid: str, lines: int) -> str:
-    return (f"[tokentrim: full output saved ({lines:,} lines). Get it back with: tokentrim show {oid} "
-            f"(add --lines 120-200 or --grep PATTERN for a part)]")
+    return f"[tokentrim cut this output ({lines:,} lines); full: `tokentrim show {oid}` (--lines A-B, --grep TEXT)]"
 
 
 def prune(directory: str, max_age_days: float = 14) -> int:

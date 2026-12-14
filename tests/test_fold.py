@@ -26,10 +26,13 @@ class Fold(unittest.TestCase):
         out = fold_templates(LOG).split("\n")
         self.assertLess(len(out), 10)
         self.assertTrue(out[0].endswith("trace=4f9a0000c2"))
-        self.assertIn("237 similar lines omitted", "\n".join(out))
+        text = "\n".join(out)
+        self.assertIn("135 similar lines omitted", text)
+        self.assertIn("100 similar lines omitted", text)
         err = out.index("2026-12-01T10:02:17Z ERROR db: connection refused (pool exhausted)")
-        self.assertTrue(out[-1].endswith("trace=4f9a00efc2"))   # last INFO line kept, in its own place
-        self.assertLess(err, len(out) - 1)                       # so the timeline stays right
+        self.assertTrue(out[err - 1].startswith("2026-12-01T10:02:16Z INFO"))  # the line just before the error
+        self.assertTrue(out[err + 1].startswith("2026-12-01T10:02:18Z INFO"))  # and just after it
+        self.assertTrue(out[-1].endswith("trace=4f9a00efc2"))                  # last line, timeline intact
 
     def test_the_odd_one_out_stays(self):
         out = fold_templates(PODS)
@@ -46,6 +49,48 @@ class Fold(unittest.TestCase):
         for text in (code, numbered, few, varied):
             self.assertEqual(fold_templates(text), text, text[:40])
         self.assertTrue(looks_like_file(numbered))
+
+
+class StackFrames(unittest.TestCase):
+    def test_java_keeps_top_frames(self):
+        trace = "java.lang.IllegalStateException: boom\n" + "\n".join(
+            f"\tat com.example.Handler{i}.step{i}(Handler{i}.java:{i + 10})" for i in range(30))
+        out = fold_templates(trace).split("\n")
+        self.assertEqual(out[1:3], ["\tat com.example.Handler0.step0(Handler0.java:10)",
+                                    "\tat com.example.Handler1.step1(Handler1.java:11)"])
+        self.assertIn("28 similar frames omitted", out[3])
+
+    def test_python_keeps_bottom_frames(self):
+        trace = ("Traceback (most recent call last):\n" + "\n".join(
+            f'  File "app/mod{i}.py", line {i + 3}, in f{i}' for i in range(30)) + "\nValueError: bad value")
+        out = fold_templates(trace).split("\n")
+        self.assertIn("28 similar frames omitted", out[1])
+        self.assertEqual(out[2:], ['  File "app/mod28.py", line 31, in f28', '  File "app/mod29.py", line 32, in f29',
+                                   "ValueError: bad value"])
+
+
+class FoldJsonRows(unittest.TestCase):
+    def test_odd_rows_stay_and_original_rebuilds(self):
+        import json
+        from tokentrim.core import fold_json_rows, json_tables, json_tables_restore
+        users = [{"id": 1000 + i, "email": f"user{i}@example.com", "active": i % 10 != 3,
+                  "role": "admin" if i == 17 else "reader", "city": "Oslo"} for i in range(60)]
+        tab = json_tables(json.dumps({"data": users}, indent=2))
+        self.assertEqual(json_tables_restore(json.loads(tab.split("\n", 1)[1]))["data"], users)  # lossless step
+        out = fold_json_rows(tab)
+        body = json.loads(out.split("\n", 1)[1])["data"]
+        self.assertEqual(body["__same__"], {"city": "Oslo"})
+        text = json.dumps(body)
+        self.assertIn('"admin"', text)                      # the one admin stays
+        self.assertEqual(text.count("false"), 2)             # the 6 inactive users: a group, first + last
+        self.assertEqual(text.count("similar rows omitted"), 2)
+        self.assertIn("user59@example.com", text)            # last row stays
+        self.assertIn("similar rows omitted", text)
+        self.assertLess(len(out), len(tab) / 2)
+
+    def test_not_a_table_untouched(self):
+        from tokentrim.core import fold_json_rows
+        self.assertEqual(fold_json_rows('{"a": 1}'), '{"a": 1}')
 
 
 class FileReadsAreNeverCut(unittest.TestCase):

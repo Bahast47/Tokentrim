@@ -6,16 +6,16 @@ Tokenizer: o200k_base (tiktoken). Cells: tokens after (% saved). ⚠ = an import
 
 | Case | Tokens before | tokentrim safe | tokentrim balanced | tokentrim aggressive | caveman | rtk |
 |---|---|---|---|---|---|---|
-| build log (ANSI, progress) | 3,136 | 1,282 (59%) | 139 (96%) | 139 (96%) | 536 (83%) | 3,145 (-0%) |
-| npm install (progress lines) | 4,153 | 3,610 (13%) | 365 (91%) | 365 (91%) | 338 (92%) | 41 (99%) ⚠ lost: `Done in 41.2s` |
-| pytest, 3000 tests, 1 fail | 52,667 | 52,667 (0%) | 209 (100%) | 209 (100%) | 52,667 (0%) | 46 (100%) |
-| API JSON (pretty-printed) | 4,474 | 2,582 (42%) | 1,748 (61%) | 1,748 (61%) | 378 (92%) | 93 (98%) ⚠ lost: `user59@example.com` |
-| docker build log | 6,840 | 6,840 (0%) | 237 (97%) | 237 (97%) | 6,840 (0%) | 6,841 (-0%) |
+| build log (ANSI, progress) | 3,136 | 1,282 (59%) | 129 (96%) | 129 (96%) | 536 (83%) | 3,145 (-0%) |
+| npm install (progress lines) | 4,153 | 3,610 (13%) | 248 (94%) | 248 (94%) | 338 (92%) | 41 (99%) ⚠ lost: `Done in 41.2s` |
+| pytest, 3000 tests, 1 fail | 52,667 | 52,667 (0%) | 199 (100%) | 199 (100%) | 52,667 (0%) | 46 (100%) |
+| API JSON (pretty-printed) | 4,474 | 2,582 (42%) | 359 (92%) | 359 (92%) | 378 (92%) | 93 (98%) ⚠ lost: `user59@example.com` |
+| docker build log | 6,840 | 6,840 (0%) | 157 (98%) | 157 (98%) | 6,840 (0%) | 6,841 (-0%) |
 | stack trace (recursion) | 7,556 | 92 (99%) | 92 (99%) | 92 (99%) | 7,556 (0%) | 7,556 (0%) |
-| kubectl get pods | 4,020 | 4,020 (0%) | 138 (97%) | 138 (97%) | 4,020 (0%) | 11 (100%) ⚠ lost: `CrashLoopBackOff` |
-| CSV export (400 rows) | 9,751 | 9,751 (0%) | 182 (98%) | 182 (98%) | 9,559 (2%) | 9,751 (0%) |
-| grep -rn across a project | 4,829 | 4,829 (0%) | 351 (93%) | 351 (93%) | 278 (94%) | 4,829 (0%) |
-| Java stack trace | 1,656 | 1,656 (0%) | 298 (82%) | 298 (82%) | 163 (90%) | 1,656 (0%) |
+| kubectl get pods | 4,020 | 4,020 (0%) | 185 (95%) | 185 (95%) | 4,020 (0%) | 11 (100%) ⚠ lost: `CrashLoopBackOff` |
+| CSV export (400 rows) | 9,751 | 9,751 (0%) | 344 (96%) | 344 (96%) | 9,559 (2%) | 9,751 (0%) |
+| grep -rn across a project | 4,829 | 4,829 (0%) | 223 (95%) | 223 (95%) | 278 (94%) | 4,829 (0%) |
+| Java stack trace | 1,656 | 1,656 (0%) | 162 (90%) | 162 (90%) | 163 (90%) | 1,656 (0%) |
 | git diff (12 hunks) | 981 | 981 (0%) | 981 (0%) | 981 (0%) | 981 (0%) | 914 (7%) |
 | source file (dense code) | 2,508 | 2,507 (0%) | 2,507 (0%) | 2,507 (0%) | 1,774 (29%) ↩ hidden, recoverable: `weight d67d` | 2,064 (18%) |
-| **Total** | **102,571** | **90,817 (11%)**, 0 lost, 0 recoverable | **7,247 (93%)**, 0 lost, 0 recoverable | **7,247 (93%)**, 0 lost, 0 recoverable | **85,090 (17%)**, 0 lost, 1 recoverable | **36,947 (64%)**, 3 lost, 0 recoverable |
+| **Total** | **102,571** | **90,817 (11%)**, 0 lost, 0 recoverable | **5,586 (95%)**, 0 lost, 0 recoverable | **5,586 (95%)**, 0 lost, 0 recoverable | **85,090 (17%)**, 0 lost, 1 recoverable | **36,947 (64%)**, 3 lost, 0 recoverable |

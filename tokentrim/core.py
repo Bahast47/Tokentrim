@@ -151,8 +151,8 @@ def minify_json(text: str, min_chars: int = 200) -> str:
     return compact if len(compact) < len(s) else text
 
 
-TABLE_NOTE = ('[tokentrim: lists of objects shown as {"__columns__":[...],"__rows__":[[...]]}, one row per object; '
-              '"a.b" = nested key; values unchanged]')
+TABLE_NOTE = ('[tokentrim: object lists as {"__columns__","__rows__"}, one row per object; '
+              '"__same__": value in every row; "a.b": nested key]')
 _MISSING = object()
 
 
@@ -186,8 +186,17 @@ def _tabulate(obj, min_rows: int):
                 continue
             cols = list(rows[0])
             if all(list(r) == cols for r in rows):
-                return {"__columns__": cols,
-                        "__rows__": [[_tabulate(r[c], min_rows) for c in cols] for r in rows]}
+                # columns with one value in every row are written once ("__same__")
+                first = {c: json.dumps(rows[0][c], sort_keys=True) for c in cols}
+                same = [c for c in cols if all(json.dumps(r[c], sort_keys=True) == first[c] for r in rows)]
+                if len(same) == len(cols):
+                    same = []
+                vary = [c for c in cols if c not in same]
+                table = {"__columns__": vary}
+                if same:
+                    table["__same__"] = {c: _tabulate(rows[0][c], min_rows) for c in same}
+                table["__rows__"] = [[_tabulate(r[c], min_rows) for c in vary] for r in rows]
+                return table
     return [_tabulate(x, min_rows) for x in obj]
 
 
@@ -212,17 +221,67 @@ def json_tables(text: str, min_chars: int = 200, min_rows: int = 3) -> str:
     return out if len(out) < 0.9 * min(len(compact), len(s)) else text
 
 
+def _col_order(table: dict, col: str) -> int:
+    """Original column position isn't stored for __same__ columns; tests compare dicts, so order is cosmetic."""
+    cols = table["__columns__"] + list(table.get("__same__", {}))
+    return cols.index(col)
+
+
+def fold_json_rows(text: str, min_rows: int = 8, min_count: int = 3) -> str:
+    """In a JSON table (see json_tables), rows that only differ in numbers/ids keep the first and last
+    one with a count of the rest. Rows that differ otherwise (another status, role, flag) stay."""
+    if not text.startswith(TABLE_NOTE + "\n"):
+        return text
+    try:
+        data = json.loads(text[len(TABLE_NOTE) + 1:])
+    except ValueError:
+        return text
+    changed = False
+
+    def walk(o):
+        nonlocal changed
+        if isinstance(o, list):
+            return [walk(x) for x in o]
+        if not isinstance(o, dict):
+            return o
+        o = {k: walk(v) for k, v in o.items()}
+        rows = o.get("__rows__")
+        if "__columns__" in o and isinstance(rows, list) and len(rows) >= min_rows:
+            keys = [line_template(json.dumps(r, ensure_ascii=False)) for r in rows]
+            counts = Counter(keys)
+            fold = {k for k, n in counts.items() if n >= min_count}
+            if fold:
+                last = {k: i for i, k in enumerate(keys) if k in fold}
+                out, seen = [], set()
+                for i, (row, k) in enumerate(zip(rows, keys)):
+                    if k not in fold or i == last[k]:
+                        out.append(row)
+                    elif k not in seen:
+                        seen.add(k)
+                        out.append(row)
+                        out.append(f"… {counts[k] - 2} similar rows omitted …")
+                o["__rows__"] = out
+                changed = True
+        return o
+
+    folded = walk(data)
+    return TABLE_NOTE + "\n" + json.dumps(folded, separators=(",", ":"), ensure_ascii=False) if changed else text
+
+
 def json_tables_restore(obj):
     """Inverse of json_tables (used by tests to prove nothing is lost)."""
     if isinstance(obj, list):
         return [json_tables_restore(x) for x in obj]
     if not isinstance(obj, dict):
         return obj
-    if set(obj) == {"__columns__", "__rows__"}:
+    if set(obj) in ({"__columns__", "__rows__"}, {"__columns__", "__same__", "__rows__"}):
         out = []
+        same = obj.get("__same__", {})
         for row in obj["__rows__"]:
             item: dict = {}
-            for col, val in zip(obj["__columns__"], row):
+            pairs = list(zip(obj["__columns__"], row)) + list(same.items())
+            pairs.sort(key=lambda cv: _col_order(obj, cv[0]))
+            for col, val in pairs:
                 node = item
                 *parents, last = col.split(".")
                 for p in parents:
@@ -379,7 +438,12 @@ def line_template(line: str) -> str:
     return _TEMPLATE_RE.sub("#", line)
 
 
-def fold_templates(text: str, min_count: int = 8, min_lines: int = 40, min_saving: float = 0.1) -> str:
+ERROR_RE = re.compile(r"error|exception|traceback|fail|fatal|panic|denied|refused|segfault|"
+                      r"timeout|exit code|✗|✘|❌", re.IGNORECASE)
+_FRAME_RE = re.compile(r"^\s+(at |File \")")
+
+
+def fold_templates(text: str, min_count: int = 8, min_lines: int = 20, min_saving: float = 0.1) -> str:
     """Fold look-alike lines: lines that only differ in numbers, ids, hashes or timestamps.
 
     For every such template that occurs min_count+ times, the first and the last line are kept (at the
@@ -393,28 +457,47 @@ def fold_templates(text: str, min_count: int = 8, min_lines: int = 40, min_savin
     keys = [line_template(l) for l in lines]
     counts = Counter(keys)
     fold = {k for k, n in counts.items()
-            if n >= min_count and len(k.replace("#", "").strip()) >= 6 and not IMPORTANT_RE.search(k)}
+            if n >= min_count and len(k.replace("#", "").strip()) >= 6 and not ERROR_RE.search(k)}
     if not fold:
         return text
-    last = {}
-    for i, k in enumerate(keys):
-        if k in fold:
-            last[k] = i
-    out, seen = [], set()
-    for i, (line, k) in enumerate(zip(lines, keys)):
-        if k not in fold or i == last[k]:  # the last one stays in its own place (keeps the timeline right)
-            out.append(line)
-        elif k not in seen:
-            seen.add(k)
-            out.append(line)
-            out.append(f"[… {counts[k] - 2} similar lines omitted …]")
+    # Each block of consecutive foldable lines keeps the first line of every kind in it (so you still
+    # see which kinds occur), one count, and its last line. Other lines (errors, odd ones) break the
+    # block and stay in place, so the lines just before and after them stay visible too.
+    out, i = [], 0
+    while i < len(lines):
+        if keys[i] not in fold:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and keys[j] in fold:
+            j += 1
+        block, kinds, firsts = list(range(i, j)), set(), []
+        for b in block:
+            if keys[b] not in kinds:
+                kinds.add(keys[b])
+                firsts.append(b)
+        frames = all(_FRAME_RE.match(lines[b]) for b in block)
+        tail = [] if j - 1 in firsts else [j - 1]
+        if frames:  # stack frames: keep the 2 nearest to where it was thrown
+            if lines[i].lstrip().startswith("File \""):   # Python: most recent call last
+                firsts, tail = [], block[-2:]
+            else:                                         # Java, JS, C#: most recent call first
+                firsts, tail = block[:2], []
+        keep = firsts + tail
+        if len(block) - len(keep) >= 2:
+            out.extend(lines[b] for b in firsts)
+            out.append(f"[… {len(block) - len(keep)} similar {'frames' if frames else 'lines'} omitted …]")
+            out.extend(lines[b] for b in tail)
+        else:
+            out.extend(lines[b] for b in block)
+        i = j
     result = "\n".join(out)
     return result if len(result) <= (1 - min_saving) * len(text) else text
 
 
 ALIAS_MARK = "§"
-ALIAS_NOTE = (f"[tokentrim: repeated long prefixes are shortened to {ALIAS_MARK}N (list below). "
-              "Write them out in full in commands and file paths.]")
+ALIAS_NOTE = f"[tokentrim: {ALIAS_MARK}N = prefix listed below; write full paths in commands]"
 _ALIAS_TOKEN_RE = re.compile(r"[\w.~@+%=-]*(?:[/\\:][\w.~@+%=-]*)+|\w+(?:\.\w+){2,}\.?")
 _ALIAS_DELIMS = "/\\.:_-"
 _ALIAS_USE_RE = re.compile(re.escape(ALIAS_MARK) + r"\d+[/\\.:_-]")
@@ -728,6 +811,7 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
     if cfg.collapse_passing_tests:
         text = collapse_passing_tests(text)
     if cfg.fold_templates:
+        text = fold_json_rows(text)
         text = fold_templates(text)
     if cfg.near_duplicates:
         text = collapse_repeats(text, cfg.min_run, near=True, exact=False)
