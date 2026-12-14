@@ -115,6 +115,28 @@ def k8s_pods() -> str:
     return "\n".join(out)
 
 
+def grep_project() -> str:
+    """`grep -rn "useState" src/` in a React project."""
+    out = []
+    for d in ["components/checkout", "components/cart", "pages/account", "hooks"]:
+        for i in range(40):
+            out.append(f"/home/dev/shop/frontend/src/{d}/Item{i}.tsx:{3 + i % 9}:  const [value{i}, setValue{i}] "
+                       f"= useState(null)")
+    out.append("/home/dev/shop/frontend/src/hooks/useAuth.ts:12:  const [user, setUser] = useState<User | null>(null)")
+    return "\n".join(out)
+
+
+def java_trace() -> str:
+    out = ["Exception in thread \"main\" java.lang.IllegalStateException: order 4711 has no customer"]
+    for i in range(60):
+        pkg = ["service.order", "service.payment", "repository.jpa", "web.controller"][i % 4]
+        out.append(f"\tat com.example.shop.{pkg}.Handler{i % 7}.step{i}(Handler{i % 7}.java:{40 + i})")
+    out.append("Caused by: java.sql.SQLException: null value in column \"customer_id\"")
+    for i in range(30):
+        out.append(f"\tat org.postgresql.jdbc.PgPreparedStatement.executeInternal{i}(PgPreparedStatement.java:{100 + i})")
+    return "\n".join(out)
+
+
 # name -> (builder, strings that must survive, kind)
 CASES = {
     "build log (ANSI, progress)":   (samples.build_log, ["TS2345", "src/api/client.ts:42:17", "Build failed"], "noisy"),
@@ -125,6 +147,8 @@ CASES = {
     "stack trace (recursion)":      (stack_trace, ["RecursionError", "line 38"], "noisy"),
     "kubectl get pods":             (k8s_pods, ["CrashLoopBackOff"], "data"),
     "CSV export (400 rows)":        (csv_rows, ["refunded", "id,date,customer"], "data"),
+    "grep -rn across a project":    (grep_project, ["useAuth.ts:12", "Item39.tsx"], "noisy"),
+    "Java stack trace":             (java_trace, ["order 4711 has no customer", "customer_id"], "noisy"),
     "git diff (12 hunks)":          (git_diff, ["rounding=True", "handler_11"], "code"),
     "source file (dense code)":     (source_file, ["class Model39", "weight " + _h(39, 4)], "code"),
 }

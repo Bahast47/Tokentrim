@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, fields
 
 from . import originals
@@ -43,6 +44,7 @@ class Config:
     dedupe_tool_results: bool = True
     diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
     json_tables: bool = False              # lists of objects -> column names once + one row per object
+    alias_prefixes: bool = False           # repeated long path/URL prefixes -> §1/ + a legend (lossless)
     keep_originals: bool = True            # save what lossy steps cut, so the agent can get it back
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
@@ -67,9 +69,10 @@ class Config:
             raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         opts: dict = {"level": level}
         if level == "balanced":
-            opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True)
+            opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True, alias_prefixes=True)
         elif level == "aggressive":
             opts.update(near_duplicates=True, max_tool_tokens=3000, shrink_old_tool_results=True, json_tables=True,
+                        alias_prefixes=True,
                         diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
@@ -220,6 +223,87 @@ def json_tables_restore(obj):
             out.append(item)
         return out
     return {k: json_tables_restore(v) for k, v in obj.items()}
+
+
+ALIAS_MARK = "§"
+ALIAS_NOTE = (f"[tokentrim: repeated long prefixes are shortened to {ALIAS_MARK}N (list below). "
+              "Write them out in full in commands and file paths.]")
+_ALIAS_TOKEN_RE = re.compile(r"[\w.~@+%=-]*(?:[/\\:][\w.~@+%=-]*)+|\w+(?:\.\w+){2,}\.?")
+_ALIAS_DELIMS = "/\\.:_-"
+_ALIAS_USE_RE = re.compile(re.escape(ALIAS_MARK) + r"\d+[/\\.:_-]")
+
+
+def _prefixes(tok: str, min_len: int) -> "list[str]":
+    """Prefixes of tok that end in a delimiter and are at least min_len long (never tok itself)."""
+    return [tok[:i + 1] for i in range(min_len - 1, len(tok) - 1) if tok[i] in _ALIAS_DELIMS]
+
+
+def alias_prefixes(text: str, min_len: int = 12, max_aliases: int = 40, min_saving: float = 0.05) -> str:
+    """Replace long prefixes that repeat (paths, URLs, test ids, package names) with short aliases.
+
+    /Users/kari/shop/src/components/Button.tsx   ->   §1/Button.tsx
+    with a legend at the top: §1/ = /Users/kari/shop/src/components/
+
+    Lossless: the alias keeps the prefix's last character (/, ., :, _ or -), so §1/ and §12/ can't be
+    mixed up, and the original is rebuilt exactly by alias_restore(). Not used when the text already
+    contains the alias mark, looks like code or a diff (the agent must copy those exactly), or when
+    it saves less than min_saving.
+    """
+    if ALIAS_MARK in text or len(text) < 400 or looks_like_code(text):
+        return text
+    tokens = Counter(m.group(0) for m in _ALIAS_TOKEN_RE.finditer(text) if len(m.group(0)) > min_len)
+    if sum(tokens.values()) < 3:
+        return text
+    holders: "dict[str, list[str]]" = {}  # prefix -> distinct tokens that start with it
+    for tok in tokens:
+        for p in _prefixes(tok, min_len):
+            holders.setdefault(p, []).append(tok)
+    covered = dict.fromkeys(tokens, 0)  # chars already saved on each token by a chosen (shorter) prefix
+    chosen: "list[str]" = []
+    while len(chosen) < max_aliases and holders:
+        alias_len = len(ALIAS_MARK) + len(str(len(chosen) + 1)) + 1
+
+        def gain(p: str) -> int:  # extra characters saved by also using p, minus its legend line
+            per = len(p) - alias_len
+            return (sum(tokens[t] * max(per - covered[t], 0) for t in holders[p])
+                    - (len(p) + alias_len + 4))
+        best = max(holders, key=lambda p: (gain(p), len(p)))
+        if gain(best) < 40 or sum(tokens[t] for t in holders[best]) < 3:
+            break
+        chosen.append(best)
+        for t in holders.pop(best):
+            covered[t] = max(covered[t], len(best) - alias_len)
+    # drop aliases that ended up unused (every token they matched got a longer one)
+    used = set()
+    for t in tokens:
+        match = max((p for p in chosen if t.startswith(p) and len(t) > len(p)), key=len, default=None)
+        if match:
+            used.add(match)
+    chosen = [p for p in chosen if p in used]
+    if not chosen:
+        return text
+    by_len = sorted(range(len(chosen)), key=lambda k: -len(chosen[k]))
+
+    def repl(m: "re.Match") -> str:
+        tok = m.group(0)
+        for k in by_len:
+            p = chosen[k]
+            if tok.startswith(p) and len(tok) > len(p):
+                return f"{ALIAS_MARK}{k + 1}{p[-1]}" + tok[len(p):]
+        return tok
+    body = _ALIAS_TOKEN_RE.sub(repl, text)
+    legend = "\n".join(f"{ALIAS_MARK}{k + 1}{p[-1]} = {p}" for k, p in enumerate(chosen))
+    out = f"{ALIAS_NOTE}\n{legend}\n\n{body}"
+    return out if estimate_tokens(out) <= (1 - min_saving) * estimate_tokens(text) else text
+
+
+def alias_restore(text: str) -> str:
+    """Inverse of alias_prefixes (tests use it to prove nothing is lost)."""
+    if not text.startswith(ALIAS_NOTE + "\n"):
+        return text
+    head, _, body = text[len(ALIAS_NOTE) + 1:].partition("\n\n")
+    table = dict(line.split(" = ", 1) for line in head.split("\n"))
+    return _ALIAS_USE_RE.sub(lambda m: table.get(m.group(0), m.group(0)), body)
 
 
 _DIGITS = re.compile(r"\d+")
@@ -441,7 +525,10 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
     limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens
     if limit:
         text = truncate_middle(text, limit)
-    if text != lossless and cfg.keep_originals:
+    cut = text != lossless
+    if cfg.alias_prefixes:  # last: shorten what the model actually sees; saved originals keep full paths
+        text = alias_prefixes(text)
+    if cut and cfg.keep_originals:
         oid = originals.save(lossless)
         if oid:
             text += "\n" + originals.note(oid, lossless.count("\n") + 1)

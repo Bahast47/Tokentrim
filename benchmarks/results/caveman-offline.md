@@ -8,12 +8,14 @@ Tokenizer: o200k_base (tiktoken). Cells: tokens after (% saved). ⚠ = an import
 |---|---|---|---|---|---|
 | build log (ANSI, progress) | 3,136 | 1,282 (59%) | 1,282 (59%) | 167 (95%) | 536 (83%) |
 | npm install (progress lines) | 4,153 | 3,610 (13%) | 3,610 (13%) | 398 (90%) | 338 (92%) |
-| pytest, 3000 tests, 1 fail | 52,667 | 52,667 (0%) | 6,005 (89%) | 3,008 (94%) | 52,667 (0%) |
+| pytest, 3000 tests, 1 fail | 52,667 | 52,667 (0%) | 3,798 (93%) | 1,965 (96%) | 52,667 (0%) |
 | API JSON (pretty-printed) | 4,474 | 2,582 (42%) | 1,748 (61%) | 1,748 (61%) | 378 (92%) |
 | docker build log | 6,840 | 6,840 (0%) | 5,733 (16%) | 2,850 (58%) | 6,840 (0%) |
 | stack trace (recursion) | 7,556 | 92 (99%) | 92 (99%) | 92 (99%) | 7,556 (0%) |
 | kubectl get pods | 4,020 | 4,020 (0%) | 4,020 (0%) | 2,996 (25%) | 4,020 (0%) |
 | CSV export (400 rows) | 9,751 | 9,751 (0%) | 6,004 (38%) ↩ hidden, recoverable: `refunded` | 2,993 (69%) ↩ hidden, recoverable: `refunded` | 9,559 (2%) |
+| grep -rn across a project | 4,829 | 4,829 (0%) | 4,105 (15%) | 475 (90%) | 278 (94%) |
+| Java stack trace | 1,656 | 1,656 (0%) | 1,336 (19%) | 303 (82%) | 163 (90%) |
 | git diff (12 hunks) | 981 | 981 (0%) | 981 (0%) | 981 (0%) | 981 (0%) |
 | source file (dense code) | 2,508 | 2,507 (0%) | 2,507 (0%) | 2,507 (0%) | 1,774 (29%) ↩ hidden, recoverable: `weight d67d` |
-| **Total** | **96,086** | **84,332 (12%)**, 0 lost, 0 recoverable | **31,982 (67%)**, 0 lost, 1 recoverable | **17,740 (82%)**, 0 lost, 1 recoverable | **84,649 (12%)**, 0 lost, 1 recoverable |
+| **Total** | **102,571** | **90,817 (11%)**, 0 lost, 0 recoverable | **35,216 (66%)**, 0 lost, 1 recoverable | **17,475 (83%)**, 0 lost, 1 recoverable | **85,090 (17%)**, 0 lost, 1 recoverable |

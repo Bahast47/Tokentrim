@@ -17,6 +17,9 @@ FEATURES = [
     ("json_tables", "JSON lists as tables",
      "Lists of objects with the same keys are written as column names once + one row per object. "
      "Every value is kept; only the repeated key names go.", True),
+    ("alias_prefixes", "Shorten repeated paths",
+     "Long path, URL and package prefixes that repeat get a short alias like §1/, listed once at the top. "
+     "Every character can be rebuilt. Never used on code or diffs.", True),
     ("collapse_repeats", "Collapse repeated lines",
      "Identical lines (or blocks of up to 8 lines) in a row are kept once + “repeated N times”.", True),
     ("dedupe_tool_results", "Remove duplicate tool outputs",

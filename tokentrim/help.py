@@ -240,6 +240,26 @@ HELP = {
                  indent=2)},
         ],
     },
+    "alias_prefixes": {
+        "details": "Tool outputs repeat the same long beginnings again and again: the folder in every grep "
+                   "result, the package in every stack-trace line, the test file in every test name. Each "
+                   "long prefix that repeats gets a short alias like §1/, and a list at the top says what "
+                   "it stands for. The alias keeps the prefix's last character (/, ., :), so the text can be "
+                   "rebuilt exactly.",
+        "tip": "Lossless. Never used on source code or diffs, because the agent must copy those exactly to "
+               "edit them. The model is told to write paths out in full in commands.",
+        "examples": [
+            {"kind": "simple", "title": "Links to homework",
+             "caption": "Every link starts with the same long school address. Write it once as §1/, then "
+                        "only the file name changes.",
+             "text": "\n".join(f"Week {w}: https://www.skole.example.no/klasse-8b/lekser/2026-host/matematikk/"
+                               f"uke-{w}-oppgaver.pdf" for w in range(34, 46))},
+            {"kind": "technical", "title": "grep across a project",
+             "caption": "`grep -rn useState` in a React project: the same deep folder on every line.",
+             "text": "\n".join(f"/home/dev/shop/frontend/src/components/checkout/Step{i}.tsx:{3 + i % 4}: "
+                               f"import {{ useState }} from 'react'" for i in range(25))},
+        ],
+    },
     "collapse_repeats": {
         "details": "When the same line appears three or more times in a row (retries, waiting loops, "
                    "spinners), it is kept once with a note saying how many times it was repeated. The same "
