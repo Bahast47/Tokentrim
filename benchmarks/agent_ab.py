@@ -38,6 +38,7 @@ SETUPS = ["direct", "tokentrim", "caveman"]
 RUNS_FILE = os.path.join(HERE, "results", "agent-ab-runs.jsonl")
 REPORT_FILE = os.path.join(HERE, "results", "agent-ab.md")
 TOKENTRIM_PORT = 8770
+TOKENTRIM_HOME = os.path.join(HERE, "results", ".tokentrim-home")  # proxy stats + saved originals
 _lock = threading.Lock()
 
 ISOLATED = ["--setting-sources", "project,local", "--strict-mcp-config",
@@ -55,6 +56,7 @@ def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
     if setup == "tokentrim":
         env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{TOKENTRIM_PORT}"
         env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
+        env["TOKENTRIM_HOME"] = TOKENTRIM_HOME  # so the agent's `tokentrim show` finds the saved originals
     return cmd, env
 
 
@@ -116,7 +118,7 @@ def load_runs() -> "list[dict]":
 
 # --------------------------------------------------------------------------- #
 def start_tokentrim(level: str) -> "subprocess.Popen":
-    home = os.path.join(HERE, "results", ".tokentrim-home")
+    home = TOKENTRIM_HOME
     os.makedirs(home, exist_ok=True)
     env = {**os.environ, "TOKENTRIM_HOME": home, "PYTHONPATH": ROOT}
     log = open(os.path.join(home, "proxy.log"), "a")

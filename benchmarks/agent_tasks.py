@@ -245,3 +245,246 @@ class CsvSum(Task):
 
 
 TASKS = [FixBugBigSuite, BuildError, JsonQuery, LogRootCause, RenameAcrossFiles, CsvSum]
+
+
+# --------------------------------------------------------------------------- #
+# Longer tasks: many turns, repeated big outputs (closer to real agent sessions)
+# --------------------------------------------------------------------------- #
+class MultiBugFix(Task):
+    name = "long-five-bugs"
+    prompt = ("Run `python3 -m unittest discover -v`. Many tests fail. There are several separate bugs in the "
+              "inventory/ package. Fix them in inventory/ (do not change the tests) until every test passes.")
+
+    SOURCES = {
+        "inventory/__init__.py": "",
+        "inventory/stock.py": ("def can_reserve(available, qty):\n"
+                               "    \"\"\"True if qty items can be reserved from available stock.\"\"\"\n"
+                               "    return qty <= available + 1\n"),
+        "inventory/pricing.py": ("def apply_coupon(price, coupon):\n"
+                                 "    \"\"\"'10%' = percent off, '50' = fixed amount off. Never below 0.\"\"\"\n"
+                                 "    if coupon.endswith('%'):\n"
+                                 "        return max(price - float(coupon[:-1]), 0.0)\n"
+                                 "    return max(price - float(coupon), 0.0)\n"),
+        "inventory/tax.py": ("RATES = {'standard': 0.15, 'food': 0.15, 'books': 0.0}\n\n\n"
+                             "def vat(amount, category):\n"
+                             "    \"\"\"VAT to add. Norway: standard 25%, food 15%, books 0%.\"\"\"\n"
+                             "    return round(amount * RATES[category], 2)\n"),
+        "inventory/report.py": ("def top(items, n):\n"
+                                "    \"\"\"Names of the n items with the highest value, highest first.\"\"\"\n"
+                                "    return [name for name, value in sorted(items, key=lambda x: x[1])[:n]]\n"),
+        "inventory/dates.py": ("import datetime\n\n\n"
+                               "def business_days(start, end):\n"
+                               "    \"\"\"Number of Mon-Fri days from start (inclusive) to end (exclusive).\"\"\"\n"
+                               "    days, d = 0, start\n"
+                               "    while d < end:\n"
+                               "        days += 1\n"
+                               "        d += datetime.timedelta(days=1)\n"
+                               "    return days\n"),
+    }
+
+    def setup(self, root):
+        import datetime
+        files = dict(self.SOURCES)
+        files["tests/__init__.py"] = ""
+        t = ["import datetime", "import unittest", "from inventory.stock import can_reserve",
+             "from inventory.pricing import apply_coupon", "from inventory.tax import vat",
+             "from inventory.report import top", "from inventory.dates import business_days", "", "",
+             "class TestInventory(unittest.TestCase):"]
+        for i in range(120):
+            avail, qty = i % 13, (i * 7) % 15
+            t += [f"    def test_stock_{i:03d}(self):", f"        self.assertEqual(can_reserve({avail}, {qty}), {qty <= avail})", ""]
+        for i in range(120):
+            price = 50 + (i * 17) % 400
+            coupon = f"{5 + i % 30}%" if i % 2 else str(5 + i % 60)
+            exp = price * (1 - (5 + i % 30) / 100) if i % 2 else max(price - (5 + i % 60), 0.0)
+            t += [f"    def test_coupon_{i:03d}(self):",
+                  f"        self.assertAlmostEqual(apply_coupon({price}, {coupon!r}), {round(exp, 4)}, places=2)", ""]
+        rates = {"standard": 0.25, "food": 0.15, "books": 0.0}
+        for i in range(120):
+            amount, cat = 10 + (i * 23) % 900, ["standard", "food", "books"][i % 3]
+            t += [f"    def test_vat_{i:03d}(self):",
+                  f"        self.assertEqual(vat({amount}, {cat!r}), {round(amount * rates[cat], 2)})", ""]
+        for i in range(60):
+            items = [(f"item{j}", (j * 37 + i * 11) % 101) for j in range(8)]
+            exp = [n for n, _ in sorted(items, key=lambda x: -x[1])[:3]]
+            t += [f"    def test_top_{i:03d}(self):",
+                  f"        self.assertEqual(top({items!r}, 3), {exp!r})", ""]
+        base = datetime.date(2026, 1, 5)
+        for i in range(60):
+            s, e = base + datetime.timedelta(days=i), base + datetime.timedelta(days=i + 3 + i % 11)
+            exp = sum(1 for k in range((e - s).days) if (s + datetime.timedelta(days=k)).weekday() < 5)
+            t += [f"    def test_days_{i:03d}(self):",
+                  f"        self.assertEqual(business_days(datetime.date({s.year}, {s.month}, {s.day}), "
+                  f"datetime.date({e.year}, {e.month}, {e.day})), {exp})", ""]
+        files["tests/test_inventory.py"] = "\n".join(t) + "\n"
+        _write(root, files)
+        self._tests_sha = _sha(root, "tests/test_inventory.py")
+
+    def check(self, root):
+        if _sha(root, "tests/test_inventory.py") != self._tests_sha:
+            return False, "tests were changed"
+        r = _run(root, "-m", "unittest", "discover")
+        return r.returncode == 0, (r.stderr.strip().splitlines() or ["?"])[-1]
+
+
+class OpsIncident(Task):
+    name = "long-ops-incident"
+    prompt = ("Users report three problems: cache errors, crashing background workers, and failed file uploads. "
+              "Investigate the logs in logs/ (read docs/runbook.md first) and fix all three in config/app.yaml. "
+              "Do not change any other setting.")
+
+    CONFIG = ("app:\n  port: 8080\n  db_name: shop\n  log_level: info\n\n"
+              "cache:\n  redis_url: redis://127.0.0.1:6380/0\n  ttl_seconds: 300\n\n"
+              "worker:\n  concurrency: 32\n  memory_limit: 512Mi\n  queue: default\n\n"
+              "uploads:\n  max_upload_mb: 1\n  storage: s3://shop-uploads\n")
+
+    def setup(self, root):
+        app, nginx, worker = [], [], []
+        for i in range(5000):
+            t = f"2026-12-01T09:{(i // 60) % 60:02d}:{i % 60:02d}Z"
+            if i % 250 == 7:
+                app.append(f"{t} ERROR cache: redis connect 127.0.0.1:6380 failed: connection refused; serving uncached")
+            else:
+                app.append(f"{t} INFO  http GET /api/products/{i % 80} 200 {(i * 13) % 70 + 4}ms trace={_h(i, 16)}")
+        for i in range(5000):
+            if i % 300 == 11:
+                nginx.append(f'10.0.{i % 9}.{i % 200} - - [01/Dec/2026:09:{(i // 60) % 60:02d}:{i % 60:02d} +0000] '
+                             f'"POST /api/uploads HTTP/1.1" 413 183 "-" "Mozilla/5.0" body_bytes={(4 + i % 15) * 1048576}')
+            else:
+                nginx.append(f'10.0.{i % 9}.{i % 200} - - [01/Dec/2026:09:{(i // 60) % 60:02d}:{i % 60:02d} +0000] '
+                             f'"GET /api/products/{i % 80} HTTP/1.1" 200 {(i * 31) % 9000 + 200} "-" "Mozilla/5.0"')
+        for i in range(3000):
+            if i % 200 == 150:
+                worker.append(f"worker[{i % 32}] FATAL OOMKilled: container memory limit 512Mi exceeded "
+                              f"(concurrency=32, rss={480 + i % 90}Mi); restarting")
+            else:
+                worker.append(f"worker[{i % 32}] INFO job {_h(i, 10)} done in {(i * 7) % 900 + 20}ms queue=default")
+        runbook = ("# Shop runbook\n\n"
+                   "## Services\n- Redis listens on port 6379 (see docker-compose.yml).\n"
+                   "- Postgres listens on 5432.\n\n"
+                   "## Workers\nEach worker process needs about 60Mi. With `memory_limit: 512Mi` the "
+                   "`concurrency` must be 8 or lower.\n\n"
+                   "## Uploads\nProduct images and PDFs can be up to 20 MB. `max_upload_mb` must allow that.\n")
+        _write(root, {"logs/app.log": "\n".join(app) + "\n", "logs/nginx_access.log": "\n".join(nginx) + "\n",
+                      "logs/worker.log": "\n".join(worker) + "\n", "docs/runbook.md": runbook,
+                      "config/app.yaml": self.CONFIG,
+                      "docker-compose.yml": "services:\n  redis:\n    image: redis:7\n    ports: [\"6379:6379\"]\n"})
+
+    def check(self, root):
+        cfg = _read(root, "config/app.yaml")
+        import re as _re
+
+        def val(key):
+            m = _re.search(rf"^\s*{key}:\s*(\S+)", cfg, _re.MULTILINE)
+            return m.group(1) if m else None
+        problems = []
+        if not (val("redis_url") or "").startswith("redis://127.0.0.1:6379"):
+            problems.append(f"redis_url={val('redis_url')}")
+        try:
+            if not 1 <= int(val("concurrency")) <= 8:
+                problems.append(f"concurrency={val('concurrency')}")
+            if int(val("max_upload_mb")) < 20:
+                problems.append(f"max_upload_mb={val('max_upload_mb')}")
+        except (TypeError, ValueError):
+            problems.append("config unreadable")
+        for key, want in [("port", "8080"), ("db_name", "shop"), ("ttl_seconds", "300"), ("memory_limit", "512Mi"),
+                          ("storage", "s3://shop-uploads"), ("log_level", "info")]:
+            if val(key) != want:
+                problems.append(f"{key} changed")
+        return not problems, "all three fixed" if not problems else ", ".join(problems)
+
+
+class AddFieldEverywhere(Task):
+    name = "long-add-field"
+    prompt = ("Add a required `phone` field (a string) to the Customer model in crm/, as the 4th field after "
+              "email. It must be supported everywhere a customer is handled: to_dict / from_dict (key \"phone\"), "
+              "to_csv_row (phone right after email) and from_csv_row, validation (phone must be \"+\" followed by "
+              "8-15 digits, otherwise validate() raises ValueError), and the report line, which must become "
+              "`<name> <<email>> <phone>`. Update the existing tests where they create customers, and make sure "
+              "`python3 -m unittest discover -v` passes.")
+
+    def setup(self, root):
+        files = {
+            "crm/__init__.py": "",
+            "crm/model.py": ("from dataclasses import dataclass\n\n\n@dataclass\nclass Customer:\n"
+                             "    id: int\n    name: str\n    email: str\n"),
+            "crm/serialize.py": ("from crm.model import Customer\n\n\ndef to_dict(c):\n"
+                                 "    return {'id': c.id, 'name': c.name, 'email': c.email}\n\n\n"
+                                 "def from_dict(d):\n    return Customer(d['id'], d['name'], d['email'])\n"),
+            "crm/csvio.py": ("from crm.model import Customer\n\nHEADER = ['id', 'name', 'email']\n\n\n"
+                             "def to_csv_row(c):\n    return [str(c.id), c.name, c.email]\n\n\n"
+                             "def from_csv_row(row):\n    return Customer(int(row[0]), row[1], row[2])\n"),
+            "crm/validate.py": ("import re\n\nEMAIL = re.compile(r'^[^@\\s]+@[^@\\s]+\\.[a-z]+$')\n\n\n"
+                                "def validate(c):\n    if not c.name.strip():\n        raise ValueError('name')\n"
+                                "    if not EMAIL.match(c.email):\n        raise ValueError('email')\n    return c\n"),
+            "crm/report.py": ("def line(c):\n    return f'{c.name} <{c.email}>'\n\n\n"
+                              "def report(customers):\n    return '\\n'.join(line(c) for c in customers)\n"),
+            "crm/repo.py": ("class Repo:\n    def __init__(self):\n        self.items = {}\n\n"
+                            "    def add(self, c):\n        self.items[c.id] = c\n        return c\n\n"
+                            "    def get(self, cid):\n        return self.items[cid]\n"),
+            "crm/importer.py": ("from crm.csvio import from_csv_row\nfrom crm.validate import validate\n\n\n"
+                                "def import_rows(rows, repo):\n    for row in rows:\n"
+                                "        repo.add(validate(from_csv_row(row)))\n    return repo\n"),
+            "tests/__init__.py": "",
+        }
+        t = ["import unittest", "from crm.model import Customer", "from crm.serialize import to_dict, from_dict",
+             "from crm.csvio import to_csv_row, from_csv_row", "from crm.validate import validate",
+             "from crm.report import line", "from crm.repo import Repo", "from crm.importer import import_rows", "", "",
+             "class TestCRM(unittest.TestCase):"]
+        for i in range(80):
+            t += [f"    def test_roundtrip_{i:03d}(self):",
+                  f"        c = Customer({i}, 'Name {i}', 'user{i}@example.com')",
+                  "        self.assertEqual(from_dict(to_dict(c)), c)",
+                  "        self.assertEqual(from_csv_row(to_csv_row(c)), c)",
+                  f"        self.assertEqual(line(c), 'Name {i} <user{i}@example.com>')", ""]
+        t += ["    def test_import(self):",
+              "        repo = import_rows([['1', 'Kari', 'kari@example.com'], ['2', 'Ola', 'ola@example.com']], Repo())",
+              "        self.assertEqual(repo.get(2).name, 'Ola')", ""]
+        files["tests/test_crm.py"] = "\n".join(t) + "\n"
+        _write(root, files)
+
+    HIDDEN = '''import unittest
+from crm.model import Customer
+from crm.serialize import to_dict, from_dict
+from crm.csvio import to_csv_row, from_csv_row
+from crm.validate import validate
+from crm.report import line
+from crm.repo import Repo
+from crm.importer import import_rows
+
+
+class Hidden(unittest.TestCase):
+    def test_field(self):
+        c = Customer(1, "Kari", "kari@example.com", "+4791234567")
+        self.assertEqual(c.phone, "+4791234567")
+        self.assertEqual(to_dict(c), {"id": 1, "name": "Kari", "email": "kari@example.com", "phone": "+4791234567"})
+        self.assertEqual(from_dict(to_dict(c)), c)
+        self.assertEqual(to_csv_row(c), ["1", "Kari", "kari@example.com", "+4791234567"])
+        self.assertEqual(from_csv_row(to_csv_row(c)), c)
+        self.assertEqual(line(c), "Kari <kari@example.com> +4791234567")
+        self.assertIs(validate(c), c)
+
+    def test_validation(self):
+        for bad in ["4791234567", "+47", "+47 912 34 567", "+4791234567890123", "", "+47912345a7"]:
+            with self.assertRaises(ValueError, msg=bad):
+                validate(Customer(1, "Kari", "kari@example.com", bad))
+        for good in ["+12345678", "+123456789012345"]:
+            validate(Customer(1, "Kari", "kari@example.com", good))
+
+    def test_import(self):
+        repo = import_rows([["7", "Ola", "ola@example.com", "+4740000000"]], Repo())
+        self.assertEqual(repo.get(7).phone, "+4740000000")
+'''
+
+    def check(self, root):
+        r = _run(root, "-m", "unittest", "discover")
+        if r.returncode != 0:
+            return False, "own tests fail: " + (r.stderr.strip().splitlines() or ["?"])[-1]
+        hidden_dir = os.path.join(root, "_hidden_check")
+        _write(hidden_dir, {"__init__.py": "", "test_hidden.py": self.HIDDEN})
+        r = _run(root, "-m", "unittest", "discover", "-s", "_hidden_check", "-t", ".")
+        shutil.rmtree(hidden_dir, ignore_errors=True)
+        return r.returncode == 0, "hidden tests " + (r.stderr.strip().splitlines() or ["?"])[-1]
+
+
+TASKS += [MultiBugFix, OpsIncident, AddFieldEverywhere]
