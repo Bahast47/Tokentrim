@@ -1,0 +1,235 @@
+"""Agent A/B benchmark: the same coding tasks with no trimmer, with TokenTrim, and with caveman.
+
+Runs Claude Code headless (`claude -p`) on the tasks in agent_tasks.py, once per setup:
+
+  direct     Claude Code without user settings, hooks, MCP servers or skills (nothing in between)
+  tokentrim  same as direct, but every request goes through the TokenTrim proxy (balanced)
+  caveman    plain Claude Code with the user's settings, where caveman is installed
+
+Cost, tokens and turns come from Claude Code's own JSON report; pass/fail from each task's
+check(). Every finished run is appended to results/agent-ab-runs.jsonl, so an interrupted
+benchmark continues where it stopped.
+
+    python3 benchmarks/agent_ab.py --workdir /tmp/ab --repeats 2 --model claude-sonnet-5-5
+    python3 benchmarks/agent_ab.py --summary          # only rebuild the report from the .jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+from agent_tasks import TASKS  # noqa: E402
+
+SETUPS = ["direct", "tokentrim", "caveman"]
+RUNS_FILE = os.path.join(HERE, "results", "agent-ab-runs.jsonl")
+REPORT_FILE = os.path.join(HERE, "results", "agent-ab.md")
+TOKENTRIM_PORT = 8770
+_lock = threading.Lock()
+
+ISOLATED = ["--setting-sources", "project,local", "--strict-mcp-config",
+            "--settings", json.dumps({"disableAllHooks": True}), "--disable-slash-commands"]
+
+
+def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
+    cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "json",
+           "--permission-mode", "bypassPermissions", "--max-turns", "40", "--no-session-persistence"]
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL")}
+    env["DO_NOT_TRACK"] = "1"
+    if setup in ("direct", "tokentrim"):
+        cmd += ISOLATED
+    if setup == "tokentrim":
+        env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{TOKENTRIM_PORT}"
+        env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
+    return cmd, env
+
+
+def parse_report(stdout: str) -> dict:
+    try:
+        rep = json.loads(stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"report_error": stdout[-500:]}
+    u = rep.get("usage") or {}
+    return {
+        "cost_usd": rep.get("total_cost_usd"),
+        "turns": rep.get("num_turns"),
+        "duration_s": round((rep.get("duration_ms") or 0) / 1000, 1),
+        "is_error": rep.get("is_error"),
+        "subtype": rep.get("subtype"),
+        "input": u.get("input_tokens", 0),
+        "cache_write": u.get("cache_creation_input_tokens", 0),
+        "cache_read": u.get("cache_read_input_tokens", 0),
+        "output": u.get("output_tokens", 0),
+        "models": sorted((rep.get("modelUsage") or {}).keys()),
+    }
+
+
+def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict:
+    task = task_cls()
+    root = os.path.join(workdir, f"{task.name}--{setup}--{repeat}")
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root)
+    task.setup(root)
+    cmd, env = claude_cmd(setup, task.prompt, model)
+    t = time.time()
+    try:
+        p = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=1200)
+        rep = parse_report(p.stdout)
+        if p.returncode != 0 and "cost_usd" not in rep:
+            rep["stderr"] = p.stderr[-800:]
+    except subprocess.TimeoutExpired:
+        rep = {"timeout": True}
+    passed, note = task.check(root)
+    row = {"task": task.name, "setup": setup, "repeat": repeat, "model": model, "passed": passed,
+           "check": note, "wall_s": round(time.time() - t, 1), **rep}
+    with _lock:
+        os.makedirs(os.path.dirname(RUNS_FILE), exist_ok=True)
+        with open(RUNS_FILE, "a") as f:
+            f.write(json.dumps(row) + "\n")
+        cost = row.get("cost_usd")
+        print(f"  {task.name:24} {setup:9} #{repeat}  {'PASS' if passed else 'FAIL'}  "
+              f"${cost if cost is not None else '?'}  turns={row.get('turns')}  {row['wall_s']}s  {note[:60]}",
+              flush=True)
+    return row
+
+
+def load_runs() -> "list[dict]":
+    if not os.path.exists(RUNS_FILE):
+        return []
+    with open(RUNS_FILE) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+# --------------------------------------------------------------------------- #
+def start_tokentrim(level: str) -> "subprocess.Popen":
+    home = os.path.join(HERE, "results", ".tokentrim-home")
+    os.makedirs(home, exist_ok=True)
+    env = {**os.environ, "TOKENTRIM_HOME": home, "PYTHONPATH": ROOT}
+    log = open(os.path.join(home, "proxy.log"), "a")
+    proc = subprocess.Popen([sys.executable, "-m", "tokentrim", "proxy", "--upstream", "anthropic",
+                             "--port", str(TOKENTRIM_PORT), "-l", level], env=env, stderr=log, stdout=log)
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{TOKENTRIM_PORT}/", timeout=1)
+            break
+        except urllib.error.HTTPError:
+            break  # proxy answered (upstream said 404): it is up
+        except Exception:
+            time.sleep(0.1)
+    return proc
+
+
+def caveman_ready() -> bool:
+    try:
+        out = subprocess.run(["caveman", "status"], capture_output=True, text=True, timeout=60,
+                             env={**os.environ, "DO_NOT_TRACK": "1"}, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "wired" in out
+
+
+# --------------------------------------------------------------------------- #
+def _mean(xs):
+    xs = [x for x in xs if x is not None]
+    return statistics.mean(xs) if xs else None
+
+
+def summary(runs: "list[dict]") -> str:
+    if not runs:
+        return "no runs yet"
+    model = ", ".join(sorted({r["model"] for r in runs}))
+    out = [f"Model: {model}. {len(runs)} runs. Cost and tokens as reported by Claude Code "
+           "(on a claude.ai subscription the cost is what the same usage would cost at API prices).", ""]
+
+    out += ["| Setup | Passed | Avg cost / run | Total cost | Avg input tokens (all) | of which cache write | "
+            "Avg output | Avg turns | Avg time |", "|---|---|---|---|---|---|---|---|---|"]
+    base = None
+    for s in SETUPS:
+        rs = [r for r in runs if r["setup"] == s]
+        if not rs:
+            continue
+        cost = _mean([r.get("cost_usd") for r in rs])
+        total_in = _mean([r.get("input", 0) + r.get("cache_write", 0) + r.get("cache_read", 0) for r in rs])
+        if s == "direct":
+            base = cost
+        rel = f" ({100 * (cost - base) / base:+.0f}%)" if base and cost is not None and s != "direct" else ""
+        out.append(f"| {s} | {sum(r['passed'] for r in rs)}/{len(rs)} | "
+                   f"${cost:.3f}{rel} | ${sum(r.get('cost_usd') or 0 for r in rs):.2f} | {total_in:,.0f} | "
+                   f"{_mean([r.get('cache_write', 0) for r in rs]):,.0f} | {_mean([r.get('output', 0) for r in rs]):,.0f} | "
+                   f"{_mean([r.get('turns') for r in rs]):.1f} | {_mean([r.get('wall_s') for r in rs]):.0f}s |")
+
+    out += ["", "Per task: average cost (passed runs / all runs)", "",
+            "| Task | " + " | ".join(SETUPS) + " |", "|---|" + "---|" * len(SETUPS)]
+    for name in [t.name for t in TASKS]:
+        cells = []
+        for s in SETUPS:
+            rs = [r for r in runs if r["task"] == name and r["setup"] == s]
+            if not rs:
+                cells.append("–")
+                continue
+            c = _mean([r.get("cost_usd") for r in rs])
+            cells.append(f"${c:.3f} ({sum(r['passed'] for r in rs)}/{len(rs)})" if c is not None else "?")
+        out.append(f"| {name} | " + " | ".join(cells) + " |")
+    fails = [r for r in runs if not r["passed"]]
+    if fails:
+        out += ["", "Failed runs:", ""] + [f"- {r['task']} / {r['setup']} #{r['repeat']}: {r['check']}"
+                                           + (f" ({r.get('subtype')})" if r.get("subtype") else "") for r in fails]
+    return "\n".join(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--workdir", help="where task directories are created (use a temp dir)")
+    ap.add_argument("--repeats", type=int, default=1)
+    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--level", default="balanced", help="TokenTrim level")
+    ap.add_argument("--setups", default=",".join(SETUPS))
+    ap.add_argument("--tasks", help="comma-separated task names (default: all)")
+    ap.add_argument("--summary", action="store_true", help="only print the report")
+    args = ap.parse_args()
+
+    if not args.summary:
+        if not args.workdir:
+            ap.error("--workdir is required")
+        setups = args.setups.split(",")
+        if "caveman" in setups and not caveman_ready():
+            print("caveman is not wired into Claude Code (`caveman status`)", file=sys.stderr)
+            return 1
+        tasks = [t for t in TASKS if not args.tasks or t.name in args.tasks.split(",")]
+        done = {(r["task"], r["setup"], r["repeat"], r["model"]) for r in load_runs()}
+        jobs = [(t, s, rep) for rep in range(1, args.repeats + 1) for t in tasks for s in setups
+                if (t.name, s, rep, args.model) not in done]
+        print(f"{len(jobs)} runs to do ({len(done)} already done)", flush=True)
+        proxy = start_tokentrim(args.level) if "tokentrim" in setups and jobs else None
+        try:
+            # the setups of one task run side by side, so they see the same API conditions
+            with ThreadPoolExecutor(max_workers=len(setups)) as pool:
+                list(pool.map(lambda j: run_one(j[0], j[1], j[2], args.model, args.workdir), jobs))
+        finally:
+            if proxy:
+                proxy.terminate()
+
+    report = summary(load_runs())
+    print("\n" + report)
+    with open(REPORT_FILE, "w") as f:
+        f.write("# Agent A/B: direct vs TokenTrim vs caveman\n\nGenerated by `benchmarks/agent_ab.py`.\n\n"
+                + report + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

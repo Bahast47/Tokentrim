@@ -1,10 +1,11 @@
 __pycache__/
-*.pyc
+.coverage
+.DS_Store
+.env
+.venv/
 *.egg-info/
+*.pyc
+benchmarks/results/.tokentrim-home/
 build/
 dist/
-.venv/
-.env
-.DS_Store
-.coverage
 htmlcov/
