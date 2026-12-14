@@ -499,7 +499,7 @@ class AliasEdit(Task):
     name = "alias-edit"
     prompt = ("The function `oldApi(` is deprecated. Find every file under src/ that calls `oldApi(` and change "
               "those calls to `newApi(` (same arguments). Do not change anything else; `oldApiVersion` is not a "
-              "call and must stay.")
+              "call and must stay. In your final reply, list every file you changed, one full path per line.")
 
     DIRS = ["src/modules/billing/internal/handlers/v2", "src/modules/customers/internal/services/legacy",
             "src/modules/inventory/internal/adapters/warehouse", "src/modules/notifications/internal/channels/email"]

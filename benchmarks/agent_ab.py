@@ -78,7 +78,7 @@ def transcript_stats(events: "list[dict]") -> dict:
     wrote an alias (§N) into a tool call instead of the real path. Trimming is deterministic, so
     re-running it on the local transcript shows exactly what the model saw through the proxy."""
     cfg = Config.from_level("balanced")
-    aliased = leaks = calls = 0
+    aliased = leaks = calls = text_leaks = 0
     for ev in events:
         for block in ((ev.get("message") or {}).get("content") or []):
             if not isinstance(block, dict):
@@ -87,13 +87,17 @@ def transcript_stats(events: "list[dict]") -> dict:
                 calls += 1
                 if ALIAS_MARK in json.dumps(block.get("input"), ensure_ascii=False):
                     leaks += 1
+            elif ev.get("type") == "assistant" and block.get("type") == "text":
+                text_leaks += ALIAS_MARK in block.get("text", "")
             elif ev.get("type") == "user" and block.get("type") == "tool_result":
                 content = block.get("content")
                 texts = [content] if isinstance(content, str) else [
                     b.get("text", "") for b in content or [] if isinstance(b, dict)]
                 if any(ALIAS_NOTE in trim_text(t, cfg) for t in texts if t):
                     aliased += 1
-    return {"tool_calls": calls, "results_with_aliases": aliased, "alias_leaks": leaks}
+    final = next((e.get("result") or "" for e in reversed(events) if e.get("type") == "result"), "")
+    return {"tool_calls": calls, "results_with_aliases": aliased, "alias_leaks": leaks,
+            "text_alias_leaks": text_leaks, "final_paths": sum(1 for l in final.split("\n") if "src/modules/" in l)}
 
 
 def parse_report(stdout: str) -> dict:
@@ -139,7 +143,8 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     row = {"task": task.name, "setup": setup, "repeat": repeat, "model": model, "passed": passed,
            "check": note, "wall_s": round(time.time() - t, 1), **rep}
     if "alias_leaks" in row:
-        note += f"  aliased results={row['results_with_aliases']} leaks={row['alias_leaks']}"
+        note += (f"  aliased results={row['results_with_aliases']} leaks: calls={row['alias_leaks']} "
+                 f"text={row.get('text_alias_leaks', '?')} paths in reply={row.get('final_paths', '?')}")
     with _lock:
         os.makedirs(os.path.dirname(RUNS_FILE), exist_ok=True)
         with open(RUNS_FILE, "a") as f:
@@ -218,7 +223,7 @@ def summary(runs: "list[dict]") -> str:
 
     out += ["", "Per task: average cost (passed runs / all runs)", "",
             "| Task | " + " | ".join(SETUPS) + " |", "|---|" + "---|" * len(SETUPS)]
-    for name in [t.name for t in TASKS if any(r["task"] == t.name for r in runs)]:
+    for name in [t.name for t in TASKS + EXTRA_TASKS if any(r["task"] == t.name for r in runs)]:
         cells = []
         for s in SETUPS:
             rs = [r for r in runs if r["task"] == name and r["setup"] == s]
@@ -228,7 +233,7 @@ def summary(runs: "list[dict]") -> str:
             c = _mean([r.get("cost_usd") for r in rs])
             cells.append(f"${c:.3f} ({sum(r['passed'] for r in rs)}/{len(rs)})" if c is not None else "?")
         out.append(f"| {name} | " + " | ".join(cells) + " |")
-    checked = [r for r in runs if "alias_leaks" in r and r["setup"] == "tokentrim"]
+    checked = [r for r in runs if "alias_leaks" in r and r["setup"] == "tokentrim" and r["task"] == "alias-edit"]
     if checked:
         out += ["", f"Alias check (TokenTrim runs): {sum(r['results_with_aliases'] for r in checked)} tool results "
                     f"shown with §N aliases, {sum(r['alias_leaks'] for r in checked)} tool calls where the agent "
@@ -274,10 +279,10 @@ def main() -> int:
 
     runs = load_runs()
     groups = [("Alias check (does the agent write real paths after seeing §N aliases?)",
-               [r for r in runs if r["task"] == "alias-edit"]),
+               [r for r in runs if r["task"].startswith("alias-edit")]),
               ("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")]),
               ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith("long-")
-                                           and r["task"] != "alias-edit"])]
+                                           and not r["task"].startswith("alias-edit")])]
     report = "\n\n".join(f"## {title}\n\n{summary(rs)}" for title, rs in groups if rs)
     print("\n" + report)
     with open(REPORT_FILE, "w") as f:
