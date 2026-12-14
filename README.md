@@ -1,6 +1,6 @@
 # TokenTrim: cut AI agent costs, not AI agent quality
 
-> **Case study proposal (draft)** · Glasspaper Academy · Team: _Member 1, Member 2, Member 3_
+> **Case study proposal (draft)** · Glasspaper Academy · Solo project: Bahast47
 > Board: [GitHub Project](../../projects) · Plan: [planning.md](planning.md) · Usage: [docs/usage.md](docs/usage.md)
 
 ## Subject
@@ -50,9 +50,7 @@ of input tokens **with the same task success rate**, and to measure that claim r
 ## Team & responsibilities
 | Member | Main area |
 |---|---|
-| Member 1 | Trimming engine, unit tests, benchmark harness |
-| Member 2 | Proxy, Docker, CI/CD |
-| Member 3 | Dashboard, AI features (LLM summarisation), evaluation |
+| Bahast47 | Everything: trimming engine, proxy, Docker, CI/CD, dashboard, AI features, tests and evaluation |
 
 Progress and ownership are tracked on the Kanban board (issues labelled `must` / `should` / `nice`,
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
@@ -60,5 +58,5 @@ one milestone per sprint) and in the progress log in [planning.md](planning.md).
 ## Status
 A working prototype exists: trimming engine (10 rules), proxy with real usage tracking and an optional
 local response cache, CLI, and a settings UI (`tokentrim ui`) with a checkbox per rule, live savings,
-real usage/cost, and a simple and a technical example per rule. 45 unit tests.
+real usage/cost, and a simple and a technical example per rule. 49 unit tests.
 Run `python3 -m unittest discover -s tests`.
