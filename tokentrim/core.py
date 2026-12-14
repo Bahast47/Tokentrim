@@ -40,6 +40,7 @@ class Config:
     collapse_repeats: bool = True
     dedupe_tool_results: bool = True
     diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
+    json_tables: bool = False              # lists of objects -> column names once + one row per object
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
     narration_max_chars: int = 400
@@ -63,9 +64,9 @@ class Config:
             raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         opts: dict = {"level": level}
         if level == "balanced":
-            opts.update(max_tool_tokens=12000, diff_similar_tool_results=True)
+            opts.update(max_tool_tokens=12000, diff_similar_tool_results=True, json_tables=True)
         elif level == "aggressive":
-            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True,
+            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True, json_tables=True,
                         diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
@@ -134,6 +135,88 @@ def minify_json(text: str, min_chars: int = 200) -> str:
         return text
     compact = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
     return compact if len(compact) < len(s) else text
+
+
+TABLE_NOTE = ('[tokentrim: lists of objects shown as {"__columns__":[...],"__rows__":[[...]]}, one row per object; '
+              '"a.b" = nested key; values unchanged]')
+_MISSING = object()
+
+
+def _flatten(d: dict, prefix: str = "") -> "dict | None":
+    """{"a": {"b": 1}} -> {"a.b": 1}. None if a key already contains a dot (would be ambiguous)."""
+    out = {}
+    for k, v in d.items():
+        if "." in k:
+            return None
+        key = prefix + k
+        if isinstance(v, dict) and v:
+            sub = _flatten(v, key + ".")
+            if sub is None:
+                return None
+            out.update(sub)
+        else:
+            out[key] = v
+    return out
+
+
+def _tabulate(obj, min_rows: int):
+    if isinstance(obj, dict):
+        return {k: _tabulate(v, min_rows) for k, v in obj.items()}
+    if not isinstance(obj, list):
+        return obj
+    if len(obj) >= min_rows and all(isinstance(x, dict) and x for x in obj):
+        # flattened if every object has the same shape, else one column per top-level key.
+        # _flatten returns None if a key itself contains a dot (it would be read as a nested key).
+        for rows in ([_flatten(x) for x in obj], obj):
+            if any(r is None or (r is x and any("." in k for k in r)) for r, x in zip(rows, obj)):
+                continue
+            cols = list(rows[0])
+            if all(list(r) == cols for r in rows):
+                return {"__columns__": cols,
+                        "__rows__": [[_tabulate(r[c], min_rows) for c in cols] for r in rows]}
+    return [_tabulate(x, min_rows) for x in obj]
+
+
+def json_tables(text: str, min_chars: int = 200, min_rows: int = 3) -> str:
+    """Write lists of same-shaped objects as column names once + one row per object.
+
+    Lossless: every value is kept, only the repeated key names go. A note at the top tells
+    the model how to read it. Only used when it is clearly (10%+) smaller than compact JSON.
+    """
+    s = text.strip()
+    if len(s) < min_chars or s[0] not in "{[":
+        return text
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return text
+    tab = _tabulate(obj, min_rows)
+    if tab == obj:
+        return text
+    compact = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    out = TABLE_NOTE + "\n" + json.dumps(tab, separators=(",", ":"), ensure_ascii=False)
+    return out if len(out) < 0.9 * min(len(compact), len(s)) else text
+
+
+def json_tables_restore(obj):
+    """Inverse of json_tables (used by tests to prove nothing is lost)."""
+    if isinstance(obj, list):
+        return [json_tables_restore(x) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+    if set(obj) == {"__columns__", "__rows__"}:
+        out = []
+        for row in obj["__rows__"]:
+            item: dict = {}
+            for col, val in zip(obj["__columns__"], row):
+                node = item
+                *parents, last = col.split(".")
+                for p in parents:
+                    node = node.setdefault(p, {})
+                node[last] = json_tables_restore(val)
+            out.append(item)
+        return out
+    return {k: json_tables_restore(v) for k, v in obj.items()}
 
 
 _DIGITS = re.compile(r"\d+")
@@ -337,6 +420,8 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
         text = strip_ansi(text)
     if cfg.normalize_whitespace:
         text = normalize_whitespace(text)
+    if cfg.json_tables:
+        text = json_tables(text, cfg.json_min_chars)
     if cfg.minify_json:
         text = minify_json(text, cfg.json_min_chars)
     if cfg.collapse_repeats or cfg.near_duplicates:

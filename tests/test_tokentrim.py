@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("TOKENTRIM_HOME", tempfile.mkdtemp())  # never touch the real ~/.tokentrim
 
 from tokentrim import Config, estimate_tokens, trim_request, trim_text
-from tokentrim.core import collapse_blocks, collapse_repeats, minify_json, normalize_whitespace, strip_ansi, truncate_middle
+from tokentrim.core import collapse_blocks, collapse_repeats, json_tables, json_tables_restore, minify_json, normalize_whitespace, strip_ansi, truncate_middle
 
 SAFE = Config.from_level("safe")
 
@@ -120,6 +120,48 @@ class BlockRepeats(unittest.TestCase):
     def test_safe_level_collapses_stack_trace(self):
         self.assertLess(estimate_tokens(trim_text(self.TRACE, Config.from_level("safe"))),
                         estimate_tokens(self.TRACE) / 10)
+
+
+class JsonTables(unittest.TestCase):
+    DATA = {"status": "ok", "total": 40, "data": [
+        {"id": i, "email": f"u{i}@example.com", "active": i % 2 == 0, "roles": ["reader"] + (["admin"] if i == 3 else []),
+         "address": {"city": "Oslo", "geo": {"lat": 59.9, "lon": 10.7}}, "note": None} for i in range(40)]}
+
+    def _parse(self, out):
+        note, body = out.split("\n", 1)
+        self.assertIn("__columns__", note)
+        return json.loads(body)
+
+    def test_lossless_round_trip_and_smaller(self):
+        text = json.dumps(self.DATA, indent=2)
+        out = json_tables(text)
+        tab = self._parse(out)
+        self.assertEqual(tab["data"]["__columns__"],
+                         ["id", "email", "active", "roles", "address.city", "address.geo.lat", "address.geo.lon", "note"])
+        self.assertEqual(json_tables_restore(tab), self.DATA)
+        self.assertLess(len(out), 0.6 * len(json.dumps(self.DATA, separators=(",", ":"))))
+
+    def test_different_shapes_fall_back(self):
+        mixed = [{"a": 1, "b": 2}, {"a": 1}, {"a": 3, "b": 4}] * 30
+        self.assertEqual(json_tables(json.dumps(mixed)), json.dumps(mixed))
+        # same keys but nested objects of different shape: rows without flattening
+        nested = [{"id": i, "meta": {"x": 1} if i % 2 else {"y": 2}} for i in range(30)]
+        tab = self._parse(json_tables(json.dumps(nested)))
+        self.assertEqual(tab["__columns__"], ["id", "meta"])
+        self.assertEqual(json_tables_restore(tab), nested)
+
+    def test_small_or_not_json_untouched(self):
+        for text in ['[{"a":1},{"a":2},{"a":3}]', "not json " * 50, json.dumps({"x": list(range(200))})]:
+            self.assertEqual(json_tables(text), text)
+
+    def test_dotted_keys_stay_plain_json(self):
+        data = [{"a.b": i, "c": {"d": i}} for i in range(30)]
+        self.assertEqual(json_tables(json.dumps(data)), json.dumps(data))
+
+    def test_levels(self):
+        text = json.dumps(self.DATA, indent=2)
+        self.assertNotIn("__columns__", trim_text(text, Config.from_level("safe")))
+        self.assertIn("__columns__", trim_text(text, Config.from_level("balanced")))
 
 
 class RequestTrimming(unittest.TestCase):

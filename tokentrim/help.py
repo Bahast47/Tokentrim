@@ -213,6 +213,33 @@ HELP = {
                   "created_at": f"2026-0{i + 1}-14T09:3{i}:00Z"} for i in range(3)]}, indent=2)},
         ],
     },
+    "json_tables": {
+        "details": "API responses are often a list of objects that all have the same keys: users, orders, "
+                   "pods, search results. In normal JSON every key name is repeated for every object. This "
+                   "writes the key names once (as columns) and each object as one row of values. Nested "
+                   "objects become columns like \"address.city\". A short note at the top tells the model "
+                   "how to read it.",
+        "tip": "Lossless: every value is kept and the original JSON can be rebuilt exactly. Only used when "
+               "it is clearly smaller than compact JSON. The model sees a different layout, so it is not "
+               "in the safe level.",
+        "examples": [
+            {"kind": "simple", "title": "A class list",
+             "caption": "Writing “name”, “age” and “city” once instead of on every pupil.",
+             "settings": {"json_min_chars": 0},
+             "text": json.dumps([{"name": n, "age": 14 + i % 2, "city": ["Oslo", "Bergen", "Tromsø"][i % 3]}
+                                 for i, n in enumerate(["Ola", "Kari", "Ali", "Sara", "Jonas", "Emma", "Noah",
+                                                        "Nora", "Elias", "Ingrid", "Omar", "Maja", "Lukas", "Ella",
+                                                        "Filip", "Sofie", "Adam", "Hanna", "Isak", "Leah"])],
+                                indent=2)},
+            {"kind": "technical", "title": "Users API",
+             "caption": "A page of users from a REST API, as an agent gets it from curl.",
+             "text": json.dumps({"status": "ok", "page": 1, "data": [
+                 {"id": 1000 + i, "email": f"user{i}@example.com", "active": i % 3 != 0,
+                  "roles": ["reader"] + (["admin"] if i == 0 else []),
+                  "address": {"city": ["Oslo", "Bergen"][i % 2], "zip": f"0{150 + i}"}} for i in range(8)]},
+                 indent=2)},
+        ],
+    },
     "collapse_repeats": {
         "details": "When the same line appears three or more times in a row (retries, waiting loops, "
                    "spinners), it is kept once with a note saying how many times it was repeated. The same "
