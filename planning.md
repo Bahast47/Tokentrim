@@ -41,3 +41,5 @@ updated, and the issue is moved to *Done* on the board.
 | 49 | Help pop-ups with a simple + technical example per rule | Bahast47 | |
 | 49 | Diff re-reads, screenshot shrinking, real usage + cache-hit tracking, local response cache (45 tests) | Bahast47 | |
 | 51 | Any LLM: Gemini + Ollama native formats, provider names (`--upstream gemini`), Vertex AI paths (61 tests) | Bahast47 | Bedrock not supported (signed requests) |
+| 51 | Offline + agent A/B benchmark vs caveman (36 runs, all passed: TokenTrim −5%, caveman +82% on short tasks) | Bahast47 | Tasks too short; longer tasks next |
+| 51 | Collapse repeating multi-line blocks (stack trace 0% → 99%, lossless); never on diffs/code | Bahast47 | |

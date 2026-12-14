@@ -10,28 +10,28 @@
           "after": 1282,
           "saved_pct": 59.119897959183675,
           "lost": [],
-          "ms": 0.5,
+          "ms": 1.6,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 1282,
           "saved_pct": 59.119897959183675,
           "lost": [],
-          "ms": 1.0,
+          "ms": 2.1,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 121,
           "saved_pct": 96.14158163265306,
           "lost": [],
-          "ms": 0.6,
+          "ms": 0.7,
           "recoverable": false
         },
         "caveman": {
           "after": 536,
           "saved_pct": 82.90816326530613,
           "lost": [],
-          "ms": 392.7,
+          "ms": 232.4,
           "recoverable": true,
           "caveman_type": "terminal"
         }
@@ -46,28 +46,28 @@
           "after": 3610,
           "saved_pct": 13.074885624849506,
           "lost": [],
-          "ms": 0.8,
+          "ms": 2.4,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 3610,
           "saved_pct": 13.074885624849506,
           "lost": [],
-          "ms": 2.8,
+          "ms": 4.9,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 352,
           "saved_pct": 91.52419937394654,
           "lost": [],
-          "ms": 1.3,
+          "ms": 1.5,
           "recoverable": false
         },
         "caveman": {
           "after": 338,
           "saved_pct": 91.86130508066458,
           "lost": [],
-          "ms": 243.9,
+          "ms": 225.0,
           "recoverable": true,
           "caveman_type": "terminal"
         }
@@ -82,28 +82,28 @@
           "after": 52667,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 4.3,
+          "ms": 29.1,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 11962,
           "saved_pct": 77.28748552224353,
           "lost": [],
-          "ms": 100.3,
+          "ms": 126.4,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 5957,
           "saved_pct": 88.68931209296144,
           "lost": [],
-          "ms": 117.8,
+          "ms": 176.5,
           "recoverable": false
         },
         "caveman": {
           "after": 52667,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 355.7,
+          "ms": 342.7,
           "recoverable": false,
           "caveman_type": "text"
         }
@@ -125,21 +125,21 @@
           "after": 2582,
           "saved_pct": 42.28877961555655,
           "lost": [],
-          "ms": 1.8,
+          "ms": 1.9,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 2582,
           "saved_pct": 42.28877961555655,
           "lost": [],
-          "ms": 2.1,
+          "ms": 2.0,
           "recoverable": false
         },
         "caveman": {
           "after": 378,
           "saved_pct": 91.55118462226196,
           "lost": [],
-          "ms": 286.8,
+          "ms": 235.1,
           "recoverable": true,
           "caveman_type": "json"
         }
@@ -154,28 +154,28 @@
           "after": 6840,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.6,
+          "ms": 3.4,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 6840,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 4.4,
+          "ms": 6.2,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 5685,
           "saved_pct": 16.885964912280702,
           "lost": [],
-          "ms": 15.9,
+          "ms": 23.0,
           "recoverable": false
         },
         "caveman": {
           "after": 6840,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 248.0,
+          "ms": 242.9,
           "recoverable": false,
           "caveman_type": "text"
         }
@@ -187,31 +187,31 @@
       "before": 7556,
       "results": {
         "tokentrim safe": {
-          "after": 7556,
-          "saved_pct": 0.0,
+          "after": 92,
+          "saved_pct": 98.78242456326099,
           "lost": [],
-          "ms": 0.9,
+          "ms": 1.2,
           "recoverable": false
         },
         "tokentrim balanced": {
-          "after": 7556,
-          "saved_pct": 0.0,
+          "after": 92,
+          "saved_pct": 98.78242456326099,
           "lost": [],
-          "ms": 4.8,
+          "ms": 1.2,
           "recoverable": false
         },
         "tokentrim aggressive": {
-          "after": 5727,
-          "saved_pct": 24.205929062996294,
+          "after": 92,
+          "saved_pct": 98.78242456326099,
           "lost": [],
-          "ms": 18.9,
+          "ms": 3.6,
           "recoverable": false
         },
         "caveman": {
           "after": 7556,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 237.9,
+          "ms": 254.8,
           "recoverable": false,
           "caveman_type": "code"
         }
@@ -226,28 +226,28 @@
           "after": 4020,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.3,
+          "ms": 1.6,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 4020,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 2.7,
+          "ms": 3.6,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 4020,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 3.6,
+          "ms": 6.3,
           "recoverable": false
         },
         "caveman": {
           "after": 4020,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 236.3,
+          "ms": 234.9,
           "recoverable": false,
           "caveman_type": "text"
         }
@@ -262,14 +262,14 @@
           "after": 9751,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.7,
+          "ms": 4.5,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 9751,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 4.5,
+          "ms": 7.9,
           "recoverable": false
         },
         "tokentrim aggressive": {
@@ -278,14 +278,14 @@
           "lost": [
             "refunded"
           ],
-          "ms": 17.6,
+          "ms": 26.7,
           "recoverable": false
         },
         "caveman": {
           "after": 9559,
           "saved_pct": 1.9690288175571735,
           "lost": [],
-          "ms": 249.5,
+          "ms": 242.6,
           "recoverable": true,
           "caveman_type": "tabular"
         }
@@ -300,28 +300,28 @@
           "after": 981,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.2,
+          "ms": 1.0,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 981,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.7,
+          "ms": 1.3,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 981,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 0.9,
+          "ms": 1.5,
           "recoverable": false
         },
         "caveman": {
           "after": 981,
           "saved_pct": 0.0,
           "lost": [],
-          "ms": 220.7,
+          "ms": 225.6,
           "recoverable": false,
           "caveman_type": "diff"
         }
@@ -336,21 +336,21 @@
           "after": 2507,
           "saved_pct": 0.03987240829346093,
           "lost": [],
-          "ms": 0.5,
+          "ms": 3.4,
           "recoverable": false
         },
         "tokentrim balanced": {
           "after": 2507,
           "saved_pct": 0.03987240829346093,
           "lost": [],
-          "ms": 1.8,
+          "ms": 4.9,
           "recoverable": false
         },
         "tokentrim aggressive": {
           "after": 2507,
           "saved_pct": 0.03987240829346093,
           "lost": [],
-          "ms": 2.9,
+          "ms": 5.7,
           "recoverable": false
         },
         "caveman": {
@@ -359,7 +359,7 @@
           "lost": [
             "weight d67d"
           ],
-          "ms": 242.3,
+          "ms": 238.1,
           "recoverable": true,
           "caveman_type": "code"
         }

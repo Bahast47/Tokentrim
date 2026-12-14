@@ -139,8 +139,81 @@ def minify_json(text: str, min_chars: int = 200) -> str:
 _DIGITS = re.compile(r"\d+")
 
 
+MAX_BLOCK = 8  # longest repeating block (in lines) that collapse_blocks looks for
+
+
+def collapse_blocks(text: str, min_run: int = 3, near: bool = False) -> str:
+    """Collapse a block of 2-8 lines that repeats back to back (recursive stack traces,
+    retry loops in logs, ...).
+
+    exact: the block is kept once, then a note says how often it repeated (no information lost).
+    near:  blocks may differ only by numbers; the first and last block are kept.
+    """
+    lines = text.split("\n")
+    n = len(lines)
+    if n < 2 * min_run:
+        return text
+    keys = [_DIGITS.sub("#", l) for l in lines] if near else lines
+    out = []
+    i = 0
+    while i < n:
+        best = None  # (saved_lines, period, repeats)
+        for p in range(2, MAX_BLOCK + 1):
+            if i + p * min_run > n:
+                break
+            block = keys[i:i + p]
+            if not any(l.strip() for l in block):
+                continue
+            k = 1
+            while i + (k + 1) * p <= n and keys[i + k * p:i + (k + 1) * p] == block:
+                k += 1
+            if k >= min_run:
+                saved = p * (k - (2 if near else 1))
+                if best is None or saved > best[0]:
+                    best = (saved, p, k)
+        if best is None:
+            out.append(lines[i])
+            i += 1
+            continue
+        _, p, k = best
+        out.extend(lines[i:i + p])
+        if near:
+            out.append(f"[... previous {p} lines repeated {k - 2} more times with different numbers ...]")
+            out.extend(lines[i + (k - 1) * p:i + k * p])
+        else:
+            out.append(f"[previous {p} lines repeated {k - 1} more times]")
+        i += k * p
+    return "\n".join(out)
+
+
 def collapse_repeats(text: str, min_run: int = 3, near: bool = False, exact: bool = True) -> str:
-    """Collapse runs of identical lines and/or lines differing only by numbers."""
+    """Collapse runs of identical lines and/or lines differing only by numbers,
+    then repeating blocks of several lines."""
+    text = _collapse_lines(text, min_run, near, exact)
+    if exact:
+        text = collapse_blocks(text, min_run)
+    if near and not looks_like_code(text):  # never drop diff hunks or code the agent may edit
+        text = collapse_blocks(text, min_run, near=True)
+    return text
+
+
+_DIFF_RE = re.compile(r"^(diff --git |@@ .* @@|\+\+\+ |--- a/)", re.MULTILINE)
+_CODE_RE = re.compile(r"^\s*(\d+\s+)?(def |class |return\b|import |from \S+ import|function |const |let |var |"
+                      r"public |private |fn |func |if\b|for\b|while\b|[{}]\s*$|@\w+)")
+
+
+def looks_like_code(text: str) -> bool:
+    """True for diffs and source code, where lines that differ only by numbers still matter."""
+    if _DIFF_RE.search(text):
+        return True
+    lines = [l for l in text.split("\n") if l.strip()]
+    if not lines:
+        return False
+    sample = lines[:400]
+    return sum(1 for l in sample if _CODE_RE.match(l)) / len(sample) > 0.2
+
+
+def _collapse_lines(text: str, min_run: int, near: bool, exact: bool) -> str:
     lines = text.split("\n")
     out = []
     i, n = 0, len(lines)

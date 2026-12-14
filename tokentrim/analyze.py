@@ -15,7 +15,7 @@ FEATURES = [
     ("minify_json", "Minify JSON",
      "Re-writes pretty-printed JSON without indentation. The data is identical.", True),
     ("collapse_repeats", "Collapse repeated lines",
-     "Identical lines in a row become one line + “repeated N times”.", True),
+     "Identical lines (or blocks of up to 8 lines) in a row are kept once + “repeated N times”.", True),
     ("dedupe_tool_results", "Remove duplicate tool outputs",
      "If the agent gets the exact same output twice, the later copy is replaced by a reference "
      "(full conversations only).", True),

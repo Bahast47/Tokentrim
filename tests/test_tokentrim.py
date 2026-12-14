@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("TOKENTRIM_HOME", tempfile.mkdtemp())  # never touch the real ~/.tokentrim
 
 from tokentrim import Config, estimate_tokens, trim_request, trim_text
-from tokentrim.core import collapse_repeats, minify_json, normalize_whitespace, strip_ansi, truncate_middle
+from tokentrim.core import collapse_blocks, collapse_repeats, minify_json, normalize_whitespace, strip_ansi, truncate_middle
 
 SAFE = Config.from_level("safe")
 
@@ -76,6 +76,50 @@ def _anthropic_body(n_tools=3, payload="x"):
         msgs.append({"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": f"t{i}", "content": payload}]})
     return {"model": "m", "system": "You are helpful.   ", "messages": msgs}
+
+
+class BlockRepeats(unittest.TestCase):
+    TRACE = ("Traceback (most recent call last):\n" + '  File "tree.py", line 41, in walk\n    return walk(n.child)\n' * 50
+             + "RecursionError: maximum recursion depth exceeded")
+
+    def test_repeating_block_kept_once_with_count(self):
+        out = collapse_repeats(self.TRACE)
+        self.assertEqual(out.count('line 41, in walk'), 1)
+        self.assertIn("[previous 2 lines repeated 49 more times]", out)
+        self.assertTrue(out.startswith("Traceback") and out.endswith("RecursionError: maximum recursion depth exceeded"))
+
+    def test_lossless_block_can_be_rebuilt(self):
+        block = ["retry 1: connecting", "  error: refused", "  waiting"]
+        text = "start\n" + "\n".join(block * 6) + "\nend"
+        out = collapse_blocks(text).split("\n")
+        self.assertEqual(out, ["start", *block, "[previous 3 lines repeated 5 more times]", "end"])
+
+    def test_two_repeats_and_normal_code_untouched(self):
+        twice = "a\nb\na\nb\nc"
+        self.assertEqual(collapse_blocks(twice), twice)
+        code = "\n".join(f"def f{i}():\n    return {i}\n" for i in range(30))
+        self.assertEqual(collapse_repeats(code), code)
+
+    def test_blank_blocks_ignored(self):
+        self.assertEqual(collapse_blocks("x\n\n\n\n\n\n\ny"), "x\n\n\n\n\n\n\ny")
+
+    def test_near_blocks_keep_first_and_last(self):
+        text = "\n".join(f"step {i}: download\nstep {i}: done in {i * 3}ms" for i in range(20))
+        out = collapse_repeats(text, near=True, exact=False).split("\n")
+        self.assertEqual(out[:2], ["step 0: download", "step 0: done in 0ms"])
+        self.assertIn("repeated 18 more times with different numbers", out[2])
+        self.assertEqual(out[3:], ["step 19: download", "step 19: done in 57ms"])
+
+    def test_near_blocks_never_touch_diffs_or_code(self):
+        diff = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n" + "".join(
+            f"@@ -{k * 9},3 +{k * 9},3 @@\n-    rate = 0.{k}\n+    rate = 0.{k}5\n" for k in range(9))
+        self.assertEqual(collapse_repeats(diff, near=True, exact=False), diff)
+        code = "\n".join(f"{n + 1}\tclass Model{n}:\n\tid = {n}" for n in range(20))
+        self.assertEqual(collapse_repeats(code, near=True, exact=False), code)
+
+    def test_safe_level_collapses_stack_trace(self):
+        self.assertLess(estimate_tokens(trim_text(self.TRACE, Config.from_level("safe"))),
+                        estimate_tokens(self.TRACE) / 10)
 
 
 class RequestTrimming(unittest.TestCase):

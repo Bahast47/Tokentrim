@@ -215,7 +215,9 @@ HELP = {
     },
     "collapse_repeats": {
         "details": "When the same line appears three or more times in a row (retries, waiting loops, "
-                   "spinners), it is kept once with a note saying how many times it was repeated.",
+                   "spinners), it is kept once with a note saying how many times it was repeated. The same "
+                   "works for a block of 2-8 lines that repeats, like a stack trace that loops or a retry "
+                   "loop that logs several lines each time.",
         "tip": "Lossless: the count is kept, so no information disappears.",
         "examples": [
             {"kind": "simple", "title": "A long car trip",
