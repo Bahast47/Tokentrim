@@ -37,7 +37,14 @@ from agent_tasks import EXTRA_TASKS, TASKS  # noqa: E402
 
 from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, trim_text  # noqa: E402
 
-SETUPS = ["direct", "tokentrim", "caveman"]
+SETUPS = ["direct", "tokentrim", "caveman", "direct-plain", "tokentrim-plain"]
+
+# "-plain": a simple agent. Claude Code's own system prompt (which tells the model to keep tool output
+# short) is replaced by a neutral one, and its limit on command output is raised, so long outputs reach
+# the model in full, like in a home-made agent or an app that sends tool output straight to an LLM.
+PLAIN_PROMPT = ("You are a coding agent. You work in the current directory and use the available tools to "
+                "complete the user's task. When the task is done, reply with a short summary.")
+PLAIN_MAX_OUTPUT = "200000"
 RUNS_FILE = os.path.join(HERE, "results", "agent-ab-runs.jsonl")
 REPORT_FILE = os.path.join(HERE, "results", "agent-ab.md")
 TOKENTRIM_PORT = 8770
@@ -54,9 +61,12 @@ def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
     env = {k: v for k, v in os.environ.items()
            if k not in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL")}
     env["DO_NOT_TRACK"] = "1"
-    if setup in ("direct", "tokentrim"):
+    if setup.startswith(("direct", "tokentrim")):
         cmd += ISOLATED
-    if setup == "tokentrim":
+    if setup.endswith("-plain"):
+        cmd += ["--system-prompt", PLAIN_PROMPT]
+        env["BASH_MAX_OUTPUT_LENGTH"] = PLAIN_MAX_OUTPUT
+    if setup.startswith("tokentrim"):
         env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{TOKENTRIM_PORT}"
         env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
         env["TOKENTRIM_HOME"] = TOKENTRIM_HOME  # so the agent's `tokentrim show` finds the saved originals
@@ -218,7 +228,10 @@ def summary(runs: "list[dict]") -> str:
         total_in = _mean([r.get("input", 0) + r.get("cache_write", 0) + r.get("cache_read", 0) for r in rs])
         if s == "direct":
             base = cost
-        rel = f" ({100 * (cost - base) / base:+.0f}%)" if base and cost is not None and s != "direct" else ""
+        if s == "direct-plain":
+            base = cost
+        rel = (f" ({100 * (cost - base) / base:+.0f}%)"
+               if base and cost is not None and s not in ("direct", "direct-plain") else "")
         out.append(f"| {s} | {sum(r['passed'] for r in rs)}/{len(rs)} | "
                    f"${cost:.3f}{rel} | ${sum(r.get('cost_usd') or 0 for r in rs):.2f} | {total_in:,.0f} | "
                    f"{_mean([r.get('cache_write', 0) for r in rs]):,.0f} | {_mean([r.get('output', 0) for r in rs]):,.0f} | "
@@ -254,7 +267,8 @@ def main() -> int:
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--model", default="claude-sonnet-5-5")
     ap.add_argument("--level", default="balanced", help="TokenTrim level")
-    ap.add_argument("--setups", default=",".join(SETUPS))
+    ap.add_argument("--setups", default="direct,tokentrim,caveman",
+                    help=f"comma-separated, from: {', '.join(SETUPS)}")
     ap.add_argument("--tasks", help="comma-separated task names (default: all)")
     ap.add_argument("--summary", action="store_true", help="only print the report")
     args = ap.parse_args()
@@ -271,7 +285,7 @@ def main() -> int:
         jobs = [(t, s, rep) for rep in range(1, args.repeats + 1) for t in tasks for s in setups
                 if (t.name, s, rep, args.model) not in done]
         print(f"{len(jobs)} runs to do ({len(done)} already done)", flush=True)
-        proxy = start_tokentrim(args.level) if "tokentrim" in setups and jobs else None
+        proxy = start_tokentrim(args.level) if any(s.startswith("tokentrim") for s in setups) and jobs else None
         try:
             # the setups of one task run side by side, so they see the same API conditions
             with ThreadPoolExecutor(max_workers=len(setups)) as pool:
@@ -281,12 +295,20 @@ def main() -> int:
                 proxy.terminate()
 
     runs = load_runs()
-    groups = [("Alias check (does the agent write real paths after seeing §N aliases?)",
-               [r for r in runs if r["task"].startswith("alias-edit")]),
-              ("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")]),
+    groups = [("Simple agent without output filtering (\"-plain\" setups)",
+               [r for r in runs if r["setup"].endswith("-plain")]),
+              ("Alias check (does the agent write real paths after seeing §N aliases?)",
+               [r for r in runs if r["task"].startswith("alias-edit") and not r["setup"].endswith("-plain")]),
+              ("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")
+                                                        and not r["setup"].endswith("-plain")]),
               ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith("long-")
-                                           and not r["task"].startswith("alias-edit")])]
-    report = "\n\n".join(f"## {title}\n\n{summary(rs)}" for title, rs in groups if rs)
+                                           and not r["task"].startswith("alias-edit")
+                                           and not r["setup"].endswith("-plain")])]
+    sections = []
+    for title, rs in groups:
+        for model in sorted({r["model"] for r in rs}):
+            sections.append(f"## {title}: {model}\n\n{summary([r for r in rs if r['model'] == model])}")
+    report = "\n\n".join(sections)
     print("\n" + report)
     with open(REPORT_FILE, "w") as f:
         f.write("# Agent A/B: direct vs TokenTrim vs caveman\n\nGenerated by `benchmarks/agent_ab.py`. "
