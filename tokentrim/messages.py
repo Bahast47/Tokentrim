@@ -19,6 +19,7 @@ import copy
 import difflib
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 
 from .core import Config, estimate_tokens, trim_text
@@ -175,9 +176,31 @@ def count_request_tokens(body: dict) -> int:
 # --------------------------------------------------------------------------- #
 # tool outputs
 # --------------------------------------------------------------------------- #
+FILE_TOOL_RE = re.compile(r"read|view|^cat$|open_?file|get_?file|edit", re.IGNORECASE)
+
+
+def tool_names(body: dict) -> "dict[str, str]":
+    """Tool call id -> tool name, for Anthropic, OpenAI Chat and OpenAI Responses requests."""
+    names: "dict[str, str]" = {}
+    for msg in body.get("messages") or []:
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        for block in msg.get("content") if isinstance(msg.get("content"), list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id"):
+                names[block["id"]] = str(block.get("name", ""))
+        for call in msg.get("tool_calls") or []:
+            if isinstance(call, dict) and call.get("id"):
+                names[call["id"]] = str((call.get("function") or {}).get("name", ""))
+    for item in body.get("input") or []:
+        if isinstance(item, dict) and item.get("type") == "function_call" and item.get("call_id"):
+            names[item["call_id"]] = str(item.get("name", ""))
+    return names
+
+
 class _State:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, names: "dict[str, str] | None" = None):
         self.cfg = cfg
+        self.names = names or {}
         self.seen: "dict[str, str]" = {}
         self.previous: "list[tuple[str, str]]" = []   # (ref, text) the model has seen in full
         self.trimmed = 0
@@ -208,9 +231,15 @@ class _State:
         out = f"[tokentrim: same as tool result {best[1]} except these changes (- earlier, + now):]\n{diff}"
         return out if len(out) < 0.7 * len(new) else None
 
+    def _lossy_ok(self, ref) -> bool:
+        """Lossy rules are never used on output of a file-reading tool: the agent may edit that file."""
+        name = self.names.get(str(ref), str(ref) if ref and not str(ref).startswith(("toolu_", "call_", "fc_")) else "")
+        return not FILE_TOOL_RE.search(name)
+
     def _text(self, text: str, ref, old: bool) -> str:
-        shrink = old and self.cfg.shrink_old_tool_results
-        new = trim_text(text, self.cfg, max_tokens=self.cfg.old_tool_tokens if shrink else None)
+        lossy = self._lossy_ok(ref)
+        shrink = old and self.cfg.shrink_old_tool_results and lossy
+        new = trim_text(text, self.cfg, max_tokens=self.cfg.old_tool_tokens if shrink else None, lossy=lossy)
         if new != text:
             self.trimmed += 1
         if shrink:
@@ -345,7 +374,7 @@ def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
     cfg = cfg or Config.from_level("balanced")
     body = copy.deepcopy(body)
     before = count_request_tokens(body)
-    st = _State(cfg)
+    st = _State(cfg, tool_names(body))
 
     msgs = body.get("messages")
     if isinstance(msgs, list):

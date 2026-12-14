@@ -42,6 +42,10 @@ FEATURES = [
     ("collapse_passing_tests", "Count passing tests",
      "Runs of 20+ “test passed” lines become one count. Every failure, error and the summary stay. "
      "The full output is saved for `tokentrim show`.", False),
+    ("fold_templates", "Fold look-alike lines",
+     "Lines that only differ in numbers, ids or timestamps (log lines, grep matches, stack frames, table rows) "
+     "keep the first and last one plus a count, when there are 8 or more. Lines with different words, errors "
+     "and warnings always stay. The full output is saved for `tokentrim show`.", False),
     ("near_duplicates", "Collapse similar lines",
      "Runs of 5+ lines that differ only by numbers keep first 2 + last line. Lossy: can hide data rows.", False),
     ("max_tool_tokens", "Cap very long outputs",

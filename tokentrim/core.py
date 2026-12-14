@@ -49,6 +49,7 @@ class Config:
     table_tabs: bool = False               # aligned table columns -> tabs (cell text unchanged)
     collapse_progress: bool = False        # progress updates: keep only the last one (original saved)
     collapse_passing_tests: bool = False   # 20+ passing-test lines -> a count (original saved)
+    fold_templates: bool = False           # 8+ look-alike lines (only numbers/ids differ) -> first + last (original saved)
     keep_originals: bool = True            # save what lossy steps cut, so the agent can get it back
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
@@ -74,11 +75,12 @@ class Config:
         opts: dict = {"level": level}
         if level == "balanced":
             opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True, alias_prefixes=True,
-                        group_grep=True, table_tabs=True, collapse_progress=True, collapse_passing_tests=True)
+                        group_grep=True, table_tabs=True, collapse_progress=True, collapse_passing_tests=True,
+                        fold_templates=True)
         elif level == "aggressive":
             opts.update(near_duplicates=True, max_tool_tokens=3000, shrink_old_tool_results=True, json_tables=True,
                         alias_prefixes=True, group_grep=True, table_tabs=True, collapse_progress=True,
-                        collapse_passing_tests=True,
+                        collapse_passing_tests=True, fold_templates=True,
                         diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
@@ -234,7 +236,8 @@ def json_tables_restore(obj):
 # --------------------------------------------------------------------------- #
 # grep results, tables, progress lines, passing tests
 # --------------------------------------------------------------------------- #
-_GREP_RE = re.compile(r"^(?P<path>[^\s:][^:\n]*?):(?P<line>\d+)(?P<sep>[:-])(?P<rest>.*)$")
+# path must look like a file path (a / or a .ext, no spaces), so "2026-12-01T10:00:00Z ..." is not grep output
+_GREP_RE = re.compile(r"^(?P<path>[^\s:]*(?:/|\.[A-Za-z]\w{0,7})[^\s:]*):(?P<line>\d+)(?P<sep>[:-])(?P<rest>.*)$")
 
 
 def group_grep(text: str, min_share: float = 0.7) -> str:
@@ -362,6 +365,51 @@ def collapse_passing_tests(text: str, min_run: int = 20) -> str:
             out.append(lines[i])
             i += 1
     return "\n".join(out) if changed else text
+
+
+_TEMPLATE_RE = re.compile(
+    r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?"   # timestamps
+    r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"          # UUIDs
+    r"|\b[a-z_]*\d[a-z0-9_]*\b"                                                   # words with digits: ids, hashes
+    r"|\d+(?:\.\d+)?", re.IGNORECASE)
+
+
+def line_template(line: str) -> str:
+    """The line with timestamps, ids, hashes and numbers replaced by '#'."""
+    return _TEMPLATE_RE.sub("#", line)
+
+
+def fold_templates(text: str, min_count: int = 8, min_lines: int = 40, min_saving: float = 0.1) -> str:
+    """Fold look-alike lines: lines that only differ in numbers, ids, hashes or timestamps.
+
+    For every such template that occurs min_count+ times, the first and the last line are kept (at the
+    first one's position) with a count of the omitted ones. Lines whose words differ (an error, a
+    'CrashLoopBackOff' pod, a 'refunded' row) have their own template and stay visible. Error and
+    warning lines, code and diffs are never folded.
+    """
+    lines = text.split("\n")
+    if len(lines) < min_lines or looks_like_code(text) or looks_like_file(text):
+        return text
+    keys = [line_template(l) for l in lines]
+    counts = Counter(keys)
+    fold = {k for k, n in counts.items()
+            if n >= min_count and len(k.replace("#", "").strip()) >= 6 and not IMPORTANT_RE.search(k)}
+    if not fold:
+        return text
+    last = {}
+    for i, k in enumerate(keys):
+        if k in fold:
+            last[k] = i
+    out, seen = [], set()
+    for i, (line, k) in enumerate(zip(lines, keys)):
+        if k not in fold or i == last[k]:  # the last one stays in its own place (keeps the timeline right)
+            out.append(line)
+        elif k not in seen:
+            seen.add(k)
+            out.append(line)
+            out.append(f"[… {counts[k] - 2} similar lines omitted …]")
+    result = "\n".join(out)
+    return result if len(result) <= (1 - min_saving) * len(text) else text
 
 
 ALIAS_MARK = "§"
@@ -511,6 +559,15 @@ _CODE_RE = re.compile(r"^\s*(\d+\s+)?(def |class |return\b|import |from \S+ impo
                       r"public |private |fn |func |if\b|for\b|while\b|[{}]\s*$|@\w+)")
 
 
+_NUMBERED_RE = re.compile(r"^\s*\d+(\t|→|: |\s{2})")
+
+
+def looks_like_file(text: str) -> bool:
+    """True for file contents shown with a line number on every line (cat -n, Claude Code's Read tool)."""
+    lines = [l for l in text.split("\n")[:200] if l.strip()]
+    return len(lines) >= 5 and sum(1 for l in lines if _NUMBERED_RE.match(l)) / len(lines) > 0.9
+
+
 def looks_like_code(text: str) -> bool:
     """True for diffs and source code, where lines that differ only by numbers still matter."""
     if _DIFF_RE.search(text):
@@ -639,13 +696,16 @@ def truncate_middle(text: str, max_tokens: int) -> str:
 # --------------------------------------------------------------------------- #
 # pipeline
 # --------------------------------------------------------------------------- #
-def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" = None) -> str:
+def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" = None,
+              lossy: bool = True) -> str:
     """Run the full pipeline on one piece of text (typically a tool output).
 
     If a lossy step removed something and saving originals is on (proxy / CLI), the text
     before the lossy steps is saved and a note tells the agent how to get it back.
     """
     if text.startswith(originals.HEADER):  # output of `tokentrim show`: the agent asked for it in full
+        return text
+    if not lossy:  # output of a file-reading tool: the agent copies from it to edit, so it stays exact
         return text
     cfg = cfg or Config.from_level("balanced")
     if cfg.strip_ansi:
@@ -667,6 +727,8 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
         text = collapse_progress(text)
     if cfg.collapse_passing_tests:
         text = collapse_passing_tests(text)
+    if cfg.fold_templates:
+        text = fold_templates(text)
     if cfg.near_duplicates:
         text = collapse_repeats(text, cfg.min_run, near=True, exact=False)
     limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens

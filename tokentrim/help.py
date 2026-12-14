@@ -446,6 +446,31 @@ HELP = {
                      + "\n========= 1 failed, 100 passed in 3.21s ========="},
         ],
     },
+    "fold_templates": {
+        "details": "Server logs, search results, stack traces and tables are mostly the same kind of line again "
+                   "and again; only numbers, ids or timestamps change. When the same pattern appears 8 or more "
+                   "times, the first and the last line are kept with a count of the rest. A line with "
+                   "different words stays: the one error between a thousand INFO lines, the one pod in "
+                   "CrashLoopBackOff, the one refunded order.",
+        "tip": "Lossy, but what makes a line different is never folded, and error/warning lines always stay. "
+               "Not used on code or diffs. The full output is saved for `tokentrim show`.",
+        "examples": [
+            {"kind": "simple", "title": "A bus timetable",
+             "caption": "Forty departures that only differ in the time, and one that is cancelled. The "
+                        "cancelled one is what matters, so it stays.",
+             "text": "\n".join(f"Bus 31 to Tonsenhagen departs {6 + i // 4:02d}:{(i % 4) * 15:02d} from Jernbanetorget"
+                               for i in range(40)).replace(
+                 "Bus 31 to Tonsenhagen departs 12:30 from Jernbanetorget",
+                 "Bus 31 to Tonsenhagen CANCELLED at 12:30, use line 54 instead")},
+            {"kind": "technical", "title": "Service log",
+             "caption": "A web service log: hundreds of normal requests and one database error.",
+             "text": "\n".join(
+                 (f"2026-12-01T10:{i // 60:02d}:{i % 60:02d}Z ERROR db: connection refused (pool exhausted)"
+                  if i == 137 else
+                  f"2026-12-01T10:{i // 60:02d}:{i % 60:02d}Z INFO  http GET /api/items/{i % 50} 200 {(i * 7) % 90 + 3}ms")
+                 for i in range(240))},
+        ],
+    },
     "near_duplicates": {
         "details": "Collapses runs of 5+ lines that are identical except for their numbers, such as progress "
                    "counters or training logs. It keeps the first two lines and the last one and says how "

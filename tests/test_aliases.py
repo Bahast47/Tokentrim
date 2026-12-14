@@ -55,7 +55,7 @@ class Aliases(unittest.TestCase):
 
     def test_levels_and_pipeline(self):
         self.assertNotIn(ALIAS_NOTE, trim_text(GREP, Config.from_level("safe")))
-        out = trim_text(GREP, Config.from_level("balanced"))
+        out = trim_text(GREP, Config.from_level("balanced", fold_templates=False))
         self.assertTrue(out.startswith(ALIAS_NOTE))
         self.assertEqual(alias_restore(out), GREP)
 

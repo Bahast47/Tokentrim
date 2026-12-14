@@ -177,7 +177,7 @@ class RequestTrimming(unittest.TestCase):
 
     def test_dedupe_replaces_later_copy_only(self):
         big = "\n".join(f"src/file_{i}.py" for i in range(200))
-        res = trim_request(_anthropic_body(3, big))
+        res = trim_request(_anthropic_body(3, big), Config.from_level("balanced", fold_templates=False))
         contents = [m["content"][0]["content"] for m in res.body["messages"][2::2]]
         self.assertEqual(contents[0], big)  # first copy kept: cache prefix stable
         self.assertIn("identical to earlier tool result t0", contents[1])
