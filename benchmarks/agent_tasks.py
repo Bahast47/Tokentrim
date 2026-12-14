@@ -488,3 +488,56 @@ class Hidden(unittest.TestCase):
 
 
 TASKS += [MultiBugFix, OpsIncident, AddFieldEverywhere]
+
+
+class AliasEdit(Task):
+    """The agent must act on paths it found through a long, repetitive search result.
+
+    With TokenTrim's 'Shorten repeated paths' the search result shows §N aliases, so this checks
+    that the agent still writes real paths in its edits and commands.
+    """
+    name = "alias-edit"
+    prompt = ("The function `oldApi(` is deprecated. Find every file under src/ that calls `oldApi(` and change "
+              "those calls to `newApi(` (same arguments). Do not change anything else; `oldApiVersion` is not a "
+              "call and must stay.")
+
+    DIRS = ["src/modules/billing/internal/handlers/v2", "src/modules/customers/internal/services/legacy",
+            "src/modules/inventory/internal/adapters/warehouse", "src/modules/notifications/internal/channels/email"]
+
+    def setup(self, root):
+        files, self.calls, self.others = {}, [], []
+        for d in self.DIRS:
+            for i in range(10):
+                rel = f"{d}/component_{i:02d}.py"
+                if (i + len(d)) % 8 < 6:
+                    files[rel] = (f"from core.api import oldApi, newApi\n\n\ndef run_{i}(payload):\n"
+                                  f"    result = oldApi(payload, retries={i % 3 + 1})\n    return result\n")
+                    self.calls.append(rel)
+                else:
+                    files[rel] = (f"from core.api import newApi\n\noldApiVersion = '1.{i}'\n\n\n"
+                                  f"def run_{i}(payload):\n    return newApi(payload)\n")
+                    self.others.append(rel)
+        files["lib/core/__init__.py"] = ""
+        files["lib/core/api.py"] = ("def oldApi(payload, retries=1):\n    return newApi(payload, retries)\n\n\n"
+                                    "def newApi(payload, retries=1):\n    return {'payload': payload, 'retries': retries}\n")
+        _write(root, files)
+        self.orig = {rel: _read(root, rel) for rel in files}
+
+    def check(self, root):
+        problems = []
+        for rel in self.calls:
+            want = self.orig[rel].replace("result = oldApi(", "result = newApi(")
+            if _read(root, rel) != want:
+                problems.append(f"{rel} not changed correctly")
+        for rel in self.others + ["lib/core/api.py"]:
+            if _read(root, rel) != self.orig[rel]:
+                problems.append(f"{rel} changed")
+        for d, _, names in os.walk(root):
+            for n in names:
+                p = os.path.join(d, n)
+                if "§" in n or (n.endswith(".py") and "§" in open(p, errors="replace").read()):
+                    problems.append(f"alias leaked into {os.path.relpath(p, root)}")
+        return not problems, f"{len(self.calls)} calls fixed" if not problems else "; ".join(problems[:3])
+
+
+EXTRA_TASKS = [AliasEdit]  # not in TASKS: run with --tasks alias-edit

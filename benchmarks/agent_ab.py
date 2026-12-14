@@ -31,8 +31,11 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
 
-from agent_tasks import TASKS  # noqa: E402
+from agent_tasks import EXTRA_TASKS, TASKS  # noqa: E402
+
+from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, trim_text  # noqa: E402
 
 SETUPS = ["direct", "tokentrim", "caveman"]
 RUNS_FILE = os.path.join(HERE, "results", "agent-ab-runs.jsonl")
@@ -46,7 +49,7 @@ ISOLATED = ["--setting-sources", "project,local", "--strict-mcp-config",
 
 
 def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
-    cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "json",
+    cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose",
            "--permission-mode", "bypassPermissions", "--max-turns", "40", "--no-session-persistence"]
     env = {k: v for k, v in os.environ.items()
            if k not in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL")}
@@ -60,11 +63,45 @@ def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
     return cmd, env
 
 
+def _events(stdout: str) -> "list[dict]":
+    out = []
+    for line in stdout.splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def transcript_stats(events: "list[dict]") -> dict:
+    """How many tool results TokenTrim (balanced) shortens with aliases, and whether the agent ever
+    wrote an alias (§N) into a tool call instead of the real path. Trimming is deterministic, so
+    re-running it on the local transcript shows exactly what the model saw through the proxy."""
+    cfg = Config.from_level("balanced")
+    aliased = leaks = calls = 0
+    for ev in events:
+        for block in ((ev.get("message") or {}).get("content") or []):
+            if not isinstance(block, dict):
+                continue
+            if ev.get("type") == "assistant" and block.get("type") == "tool_use":
+                calls += 1
+                if ALIAS_MARK in json.dumps(block.get("input"), ensure_ascii=False):
+                    leaks += 1
+            elif ev.get("type") == "user" and block.get("type") == "tool_result":
+                content = block.get("content")
+                texts = [content] if isinstance(content, str) else [
+                    b.get("text", "") for b in content or [] if isinstance(b, dict)]
+                if any(ALIAS_NOTE in trim_text(t, cfg) for t in texts if t):
+                    aliased += 1
+    return {"tool_calls": calls, "results_with_aliases": aliased, "alias_leaks": leaks}
+
+
 def parse_report(stdout: str) -> dict:
-    try:
-        rep = json.loads(stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
+    events = _events(stdout)
+    results = [e for e in events if e.get("type") == "result"]
+    if not results:
         return {"report_error": stdout[-500:]}
+    rep = results[-1]
     u = rep.get("usage") or {}
     return {
         "cost_usd": rep.get("total_cost_usd"),
@@ -77,6 +114,7 @@ def parse_report(stdout: str) -> dict:
         "cache_read": u.get("cache_read_input_tokens", 0),
         "output": u.get("output_tokens", 0),
         "models": sorted((rep.get("modelUsage") or {}).keys()),
+        **transcript_stats(events),
     }
 
 
@@ -91,6 +129,8 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     try:
         p = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=1200)
         rep = parse_report(p.stdout)
+        with open(root + ".transcript.jsonl", "w") as f:
+            f.write(p.stdout)
         if p.returncode != 0 and "cost_usd" not in rep:
             rep["stderr"] = p.stderr[-800:]
     except subprocess.TimeoutExpired:
@@ -98,13 +138,15 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     passed, note = task.check(root)
     row = {"task": task.name, "setup": setup, "repeat": repeat, "model": model, "passed": passed,
            "check": note, "wall_s": round(time.time() - t, 1), **rep}
+    if "alias_leaks" in row:
+        note += f"  aliased results={row['results_with_aliases']} leaks={row['alias_leaks']}"
     with _lock:
         os.makedirs(os.path.dirname(RUNS_FILE), exist_ok=True)
         with open(RUNS_FILE, "a") as f:
             f.write(json.dumps(row) + "\n")
         cost = row.get("cost_usd")
         print(f"  {task.name:24} {setup:9} #{repeat}  {'PASS' if passed else 'FAIL'}  "
-              f"${cost if cost is not None else '?'}  turns={row.get('turns')}  {row['wall_s']}s  {note[:60]}",
+              f"${cost if cost is not None else '?'}  turns={row.get('turns')}  {row['wall_s']}s  {note[:110]}",
               flush=True)
     return row
 
@@ -186,6 +228,11 @@ def summary(runs: "list[dict]") -> str:
             c = _mean([r.get("cost_usd") for r in rs])
             cells.append(f"${c:.3f} ({sum(r['passed'] for r in rs)}/{len(rs)})" if c is not None else "?")
         out.append(f"| {name} | " + " | ".join(cells) + " |")
+    checked = [r for r in runs if "alias_leaks" in r and r["setup"] == "tokentrim"]
+    if checked:
+        out += ["", f"Alias check (TokenTrim runs): {sum(r['results_with_aliases'] for r in checked)} tool results "
+                    f"shown with §N aliases, {sum(r['alias_leaks'] for r in checked)} tool calls where the agent "
+                    f"wrote an alias instead of the real path (out of {sum(r['tool_calls'] for r in checked)} calls)."]
     fails = [r for r in runs if not r["passed"]]
     if fails:
         out += ["", "Failed runs:", ""] + [f"- {r['task']} / {r['setup']} #{r['repeat']}: {r['check']}"
@@ -211,7 +258,7 @@ def main() -> int:
         if "caveman" in setups and not caveman_ready():
             print("caveman is not wired into Claude Code (`caveman status`)", file=sys.stderr)
             return 1
-        tasks = [t for t in TASKS if not args.tasks or t.name in args.tasks.split(",")]
+        tasks = ([t for t in TASKS + EXTRA_TASKS if t.name in args.tasks.split(",")] if args.tasks else TASKS)
         done = {(r["task"], r["setup"], r["repeat"], r["model"]) for r in load_runs()}
         jobs = [(t, s, rep) for rep in range(1, args.repeats + 1) for t in tasks for s in setups
                 if (t.name, s, rep, args.model) not in done]
@@ -226,8 +273,11 @@ def main() -> int:
                 proxy.terminate()
 
     runs = load_runs()
-    groups = [("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")]),
-              ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith("long-")])]
+    groups = [("Alias check (does the agent write real paths after seeing §N aliases?)",
+               [r for r in runs if r["task"] == "alias-edit"]),
+              ("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")]),
+              ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith("long-")
+                                           and r["task"] != "alias-edit"])]
     report = "\n\n".join(f"## {title}\n\n{summary(rs)}" for title, rs in groups if rs)
     print("\n" + report)
     with open(REPORT_FILE, "w") as f:
