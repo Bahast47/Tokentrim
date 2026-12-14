@@ -1,7 +1,7 @@
 """Local HTTP proxy that trims LLM requests before forwarding them upstream.
 
-    tokentrim proxy --upstream https://api.anthropic.com --port 8787
-    export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
+    tokentrim proxy --upstream https://api.anthropic.com --port 8770
+    export ANTHROPIC_BASE_URL=http://127.0.0.1:8770
 
 Responses (including SSE streams) are passed through untouched. While streaming,
 the proxy reads the real token usage the API reports and records it.

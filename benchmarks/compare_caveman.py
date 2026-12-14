@@ -1,0 +1,222 @@
+"""Offline comparison: TokenTrim vs caveman on the same tool outputs.
+
+Every case is a typical tool output an agent reads (build logs, test runs, JSON, source
+files, ...). Each one goes through:
+
+  * TokenTrim  - trim_text() at the levels safe / balanced / aggressive
+  * caveman    - `caveman tools compress` (its rule-based compressor; trim-2, which reads
+                 the user's question, only runs inside caveman's proxy and is not measured here)
+
+For each result we count tokens with the same tokenizer (tiktoken o200k_base when installed,
+otherwise TokenTrim's estimate) and check that the lines a developer needs are still there
+("must keep": the error, the failing test, the changed line, ...).
+
+    python3 benchmarks/compare_caveman.py              # prints a table, writes benchmarks/results/
+    pip install tiktoken                               # optional, for exact o200k token counts
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from tokentrim import samples  # noqa: E402
+from tokentrim.core import Config, estimate_tokens, strip_ansi, trim_text  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ESC = "\x1b"
+
+try:
+    import tiktoken
+    _enc = tiktoken.get_encoding("o200k_base")
+    TOKENIZER = "o200k_base (tiktoken)"
+
+    def count(text: str) -> int:
+        return len(_enc.encode(text, disallowed_special=()))
+except Exception:  # tiktoken missing or encoding not downloadable
+    TOKENIZER = "TokenTrim estimate (install tiktoken for exact o200k counts)"
+
+    def count(text: str) -> int:
+        return estimate_tokens(text)
+
+
+def _h(i: int, n: int = 8) -> str:
+    return hashlib.md5(str(i).encode()).hexdigest()[:n]
+
+
+# --------------------------------------------------------------------------- #
+# extra cases (on top of the UI samples)
+# --------------------------------------------------------------------------- #
+def source_file() -> str:
+    """Dense hand-written code: a good tool should leave it (almost) alone."""
+    out = ["import json", "from dataclasses import dataclass", ""]
+    for i in range(40):
+        out += [f"@dataclass", f"class Model{i}:", f"    id: int", f"    name: str = 'm{i}'", "",
+                f"    def score(self, x: float) -> float:",
+                f"        return x * {i + 1} + len(self.name)  # weight {_h(i, 4)}", ""]
+    return "\n".join(f"{n + 1}\t{line}" for n, line in enumerate(out))
+
+
+def git_diff() -> str:
+    out = ["diff --git a/src/order.py b/src/order.py", "index 3f2a1b0..9c8d7e6 100644",
+           "--- a/src/order.py", "+++ b/src/order.py"]
+    for k in range(12):
+        out += [f"@@ -{k * 20 + 1},7 +{k * 20 + 1},7 @@ def handler_{k}(req):",
+                f"     data = req.json()", f"     user = load_user(data['user_id'])",
+                f"-    total = compute(data, rate=0.{k})", f"+    total = compute(data, rate=0.{k}, rounding=True)",
+                f"     log.info('order %s', data['id'])", f"     return respond(total)", ""]
+    return "\n".join(out)
+
+
+def stack_trace() -> str:
+    out = ["Traceback (most recent call last):", '  File "app.py", line 12, in <module>', "    main()"]
+    for _ in range(300):
+        out += ['  File "app/tree.py", line 41, in walk', "    return walk(node.child, depth + 1)"]
+    out += ['  File "app/tree.py", line 38, in walk', "    if node.value > LIMIT:",
+            "RecursionError: maximum recursion depth exceeded in comparison"]
+    return "\n".join(out)
+
+
+def csv_rows() -> str:
+    out = ["id,date,customer,amount,currency,status"]
+    for i in range(400):
+        out.append(f"{10000 + i},2026-11-{1 + i % 28:02d},cust_{_h(i, 6)},{(i * 37) % 900 + 10}.{i % 100:02d},"
+                   f"NOK,{'refunded' if i == 250 else 'paid'}")
+    return "\n".join(out)
+
+
+def docker_build() -> str:
+    out = []
+    for step in range(1, 13):
+        out.append(f"#{step + 4} [{step}/12] RUN step-{step}")
+        for p in range(0, 101, 4):
+            out.append(f"#{step + 4} {p / 10:.1f} downloading layer sha256:{_h(step * 100 + p, 12)} {p}%")
+        out.append(f"#{step + 4} DONE {step * 1.7:.1f}s")
+    out += ["#17 [12/12] RUN npm run build",
+            "#17 ERROR: process \"/bin/sh -c npm run build\" did not complete successfully: exit code: 2",
+            "ERROR: failed to solve: exit code: 2"]
+    return "\n".join(out)
+
+
+def k8s_pods() -> str:
+    out = ["NAME                                  READY   STATUS             RESTARTS   AGE"]
+    for i in range(150):
+        status, restarts = ("CrashLoopBackOff", 17) if i == 97 else ("Running", 0)
+        out.append(f"api-{_h(i, 10)}-{_h(i + 7, 5)}       1/1     {status:<18} {restarts:<10} {i % 50 + 1}d")
+    return "\n".join(out)
+
+
+# name -> (builder, strings that must survive, kind)
+CASES = {
+    "build log (ANSI, progress)":   (samples.build_log, ["TS2345", "src/api/client.ts:42:17", "Build failed"], "noisy"),
+    "npm install (progress lines)": (samples.npm_install, ["express 4.19.2", "Done in 41.2s"], "noisy"),
+    "pytest, 3000 tests, 1 fail":   (samples.test_log, ["AssertionError: assert 90 == 100", "1 failed, 2999 passed"], "noisy"),
+    "API JSON (pretty-printed)":    (samples.api_json, ['"total"', "user59@example.com"], "data"),
+    "docker build log":             (docker_build, ["exit code: 2", "npm run build"], "noisy"),
+    "stack trace (recursion)":      (stack_trace, ["RecursionError", "line 38"], "noisy"),
+    "kubectl get pods":             (k8s_pods, ["CrashLoopBackOff"], "data"),
+    "CSV export (400 rows)":        (csv_rows, ["refunded", "id,date,customer"], "data"),
+    "git diff (12 hunks)":          (git_diff, ["rounding=True", "handler_11"], "code"),
+    "source file (dense code)":     (source_file, ["class Model39", "weight " + _h(39, 4)], "code"),
+}
+
+
+# --------------------------------------------------------------------------- #
+def run_tokentrim(text: str, level: str) -> "tuple[str, float]":
+    t = time.perf_counter()
+    out = trim_text(text, Config.from_level(level))
+    return out, time.perf_counter() - t
+
+
+def run_caveman(text: str, exe: str) -> "tuple[str | None, float, dict]":
+    env = {**os.environ, "DO_NOT_TRACK": "1"}
+    t = time.perf_counter()
+    p = subprocess.run([exe, "tools", "compress"], input=text.encode(), capture_output=True, env=env, timeout=120)
+    took = time.perf_counter() - t
+    meta = {}
+    for line in p.stderr.decode(errors="replace").splitlines():
+        if line.startswith("{"):
+            try:
+                meta = json.loads(line)
+            except ValueError:
+                pass
+    return (p.stdout.decode(errors="replace") if p.returncode == 0 else None), took, meta
+
+
+def kept(text: str, must: "list[str]") -> "list[str]":
+    plain = strip_ansi(text)
+    return [m for m in must if m not in plain]
+
+
+def main() -> int:
+    exe = shutil.which("caveman")
+    tools = ["tokentrim safe", "tokentrim balanced", "tokentrim aggressive"] + (["caveman"] if exe else [])
+    if not exe:
+        print("caveman not found on PATH: only TokenTrim is measured", file=sys.stderr)
+
+    rows, totals = [], {t: [0, 0, 0] for t in tools}  # tokens after, signal lost, cases
+    raw_total = 0
+    for name, (build, must, kind) in CASES.items():
+        text = build()
+        before = count(text)
+        raw_total += before
+        row = {"case": name, "kind": kind, "before": before, "results": {}}
+        for tool in tools:
+            if tool == "caveman":
+                out, took, meta = run_caveman(text, exe)
+                extra = {"recoverable": bool(meta.get("recovery_handle")), "caveman_type": meta.get("content_type")}
+            else:
+                out, took = run_tokentrim(text, tool.split()[1])
+                extra = {"recoverable": False}
+            if out is None:
+                row["results"][tool] = {"error": True}
+                continue
+            after = count(out)
+            lost = kept(out, must)
+            row["results"][tool] = {"after": after, "saved_pct": 100 * (before - after) / before,
+                                    "lost": lost, "ms": round(took * 1000, 1), **extra}
+            totals[tool][0] += after
+            totals[tool][1] += len(lost)
+            totals[tool][2] += 1
+        rows.append(row)
+
+    # ---- table ----
+    head = "| Case | Tokens before | " + " | ".join(tools) + " |"
+    lines = [f"Tokenizer: {TOKENIZER}. Cells: tokens after (% saved). ⚠ = an important line was lost.", "",
+             head, "|" + "---|" * (len(tools) + 2)]
+    for r in rows:
+        cells = []
+        for tool in tools:
+            res = r["results"][tool]
+            if res.get("error"):
+                cells.append("error")
+                continue
+            flag = " ⚠ lost: " + ", ".join(f"`{x}`" for x in res["lost"]) if res["lost"] else ""
+            cells.append(f"{res['after']:,} ({res['saved_pct']:.0f}%){flag}")
+        lines.append(f"| {r['case']} | {r['before']:,} | " + " | ".join(cells) + " |")
+    tot = []
+    for tool in tools:
+        after, lost, _ = totals[tool]
+        tot.append(f"**{after:,} ({100 * (raw_total - after) / raw_total:.0f}%)**, {lost} lost")
+    lines.append(f"| **Total** | **{raw_total:,}** | " + " | ".join(tot) + " |")
+    table = "\n".join(lines)
+    print(table)
+
+    os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
+    with open(os.path.join(HERE, "results", "caveman-offline.json"), "w") as f:
+        json.dump({"tokenizer": TOKENIZER, "cases": rows}, f, indent=2)
+    with open(os.path.join(HERE, "results", "caveman-offline.md"), "w") as f:
+        f.write("# Offline comparison: TokenTrim vs caveman\n\nGenerated by `benchmarks/compare_caveman.py`.\n\n"
+                + table + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

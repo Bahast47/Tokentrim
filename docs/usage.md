@@ -33,14 +33,14 @@ No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token count
 tokentrim ui                                         # opens http://127.0.0.1:8790
 
 # 1. Proxy: trims every request your agent sends, for any LLM provider
-tokentrim proxy --upstream anthropic --port 8787    # uses the settings saved in the UI
-export ANTHROPIC_BASE_URL=http://127.0.0.1:8787     # then start your agent
+tokentrim proxy --upstream anthropic --port 8770    # uses the settings saved in the UI
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8770     # then start your agent
 tokentrim stats                                      # savings + real usage reported by the API
 
 # Other providers: a short name or any base URL. The proxy prints how to point your agent at it.
-tokentrim proxy --upstream openai --port 8788       # export OPENAI_BASE_URL=http://127.0.0.1:8788/v1
+tokentrim proxy --upstream openai --port 8771       # export OPENAI_BASE_URL=http://127.0.0.1:8771/v1
 tokentrim proxy --upstream gemini                   # Google Gemini (native API)
-tokentrim proxy --upstream ollama                   # local models: export OLLAMA_HOST=http://127.0.0.1:8787
+tokentrim proxy --upstream ollama                   # local models: export OLLAMA_HOST=http://127.0.0.1:8770
 tokentrim proxy --upstream https://my-llm.example.com   # any OpenAI-compatible server (vLLM, LiteLLM, ...)
 
 # Local response cache (benchmarks/tests only): identical requests are answered from disk

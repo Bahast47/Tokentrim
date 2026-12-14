@@ -152,7 +152,7 @@ def main(argv=None) -> int:
     sp.add_argument("--upstream", default="anthropic",
                     help="provider name (anthropic, openai, gemini, openrouter, groq, deepseek, mistral, xai, "
                          "together, ollama, lmstudio) or any base URL (default: anthropic)")
-    sp.add_argument("--port", type=int, default=8787)
+    sp.add_argument("--port", type=int, default=8770)
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("-v", "--verbose", action="store_true")
     sp.add_argument("--cache", metavar="DIR",
