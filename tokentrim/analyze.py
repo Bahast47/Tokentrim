@@ -20,6 +20,11 @@ FEATURES = [
     ("alias_prefixes", "Shorten repeated paths",
      "Long path, URL and package prefixes that repeat get a short alias like §1/, listed once at the top. "
      "Every character can be rebuilt. Never used on code or diffs.", True),
+    ("group_grep", "Group search results by file",
+     "grep -n results write each file name once, with its matching lines under it. Nothing is lost.", True),
+    ("table_tabs", "Compact table columns",
+     "The spaces that line up table columns (kubectl, docker ps, ls -l) become one tab. Only when every row "
+     "keeps the same number of columns, so no value moves to another column.", True),
     ("collapse_repeats", "Collapse repeated lines",
      "Identical lines (or blocks of up to 8 lines) in a row are kept once + “repeated N times”.", True),
     ("dedupe_tool_results", "Remove duplicate tool outputs",
@@ -31,6 +36,12 @@ FEATURES = [
     ("remove_narration", "Remove AI progress messages",
      "Short texts the AI writes while working (\u201cLet me run the tests\u2026\u201d) are removed from the history "
      "when the same message also calls a tool. Final answers are always kept.", False),
+    ("collapse_progress", "Keep only the last progress update",
+     "Download/install/build progress lines that only change a number keep only the last one. Errors, "
+     "warnings and training metrics are never touched. The full output is saved for `tokentrim show`.", False),
+    ("collapse_passing_tests", "Count passing tests",
+     "Runs of 20+ “test passed” lines become one count. Every failure, error and the summary stay. "
+     "The full output is saved for `tokentrim show`.", False),
     ("near_duplicates", "Collapse similar lines",
      "Runs of 5+ lines that differ only by numbers keep first 2 + last line. Lossy: can hide data rows.", False),
     ("max_tool_tokens", "Cap very long outputs",

@@ -17,7 +17,7 @@ No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token count
 | level | what it does | info loss |
 |---|---|---|
 | `safe` | strip ANSI/progress redraws, trailing whitespace, extra blank lines; minify JSON; collapse identical repeated lines and repeating blocks; dedupe identical tool outputs | none (semantically lossless) |
-| `balanced` (default) | safe + JSON lists as tables, repeated long paths shortened to `§1/` aliases (lossless, never in code or diffs), diffs for re-reads, cap any single tool output at 6k tokens (keeping the head, the tail and every error/warning line) | only in long outputs, and the original can be fetched with `tokentrim show` |
+| `balanced` (default) | safe + JSON lists as tables, repeated long paths shortened to `§1/` aliases (lossless, never in code or diffs), grep results grouped by file, table padding → tabs, progress updates → last one only, 20+ passing-test lines → a count (failures and summary kept), diffs for re-reads, cap any single tool output at 6k tokens (keeping the head, the tail and every error/warning line) | only in long outputs, and the original can be fetched with `tokentrim show` |
 | `aggressive` | balanced + 3k cap, collapse runs of lines that differ only by numbers (never in diffs or code), shrink tool outputs older than the last 8 messages to 800 tokens, shrink screenshots, remove short AI progress messages next to tool calls | moderate; cut text can be fetched with `tokentrim show` |
 
 ### Built to keep performance

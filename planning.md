@@ -49,3 +49,4 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | Shorten repeated paths: long path/URL/package prefixes → `§1/` aliases + legend (lossless; pytest log 89% → 93%, grep 15%, Java trace 19%) | Bahast47 | |
 | 51 | Real-agent alias check: 8 runs, agent saw 16 aliased results, wrote 0 aliases into tool calls or its reply, listed all 30 full paths, all passed | Bahast47 | |
 | 51 | rtk added to offline benchmark (real commands via fake programs): rtk 64% with 3 important lines lost (crash-looping pod, 59 of 60 users, final npm line); TokenTrim balanced 66%, nothing lost for good; caveman 17% | Bahast47 | |
+| 51 | 4 new rules (grep by file, table tabs, progress lines, passing tests): balanced 66% → 79%, aggressive 83% → 87%, nothing lost for good; docker 16% → 89%, pytest → 100% (103 tests) | Bahast47 | Table tabs only when column count stays the same |

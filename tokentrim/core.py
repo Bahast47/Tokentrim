@@ -45,6 +45,10 @@ class Config:
     diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
     json_tables: bool = False              # lists of objects -> column names once + one row per object
     alias_prefixes: bool = False           # repeated long path/URL prefixes -> §1/ + a legend (lossless)
+    group_grep: bool = False               # grep -n results: each file name once (lossless)
+    table_tabs: bool = False               # aligned table columns -> tabs (cell text unchanged)
+    collapse_progress: bool = False        # progress updates: keep only the last one (original saved)
+    collapse_passing_tests: bool = False   # 20+ passing-test lines -> a count (original saved)
     keep_originals: bool = True            # save what lossy steps cut, so the agent can get it back
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
@@ -69,10 +73,12 @@ class Config:
             raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         opts: dict = {"level": level}
         if level == "balanced":
-            opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True, alias_prefixes=True)
+            opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True, alias_prefixes=True,
+                        group_grep=True, table_tabs=True, collapse_progress=True, collapse_passing_tests=True)
         elif level == "aggressive":
             opts.update(near_duplicates=True, max_tool_tokens=3000, shrink_old_tool_results=True, json_tables=True,
-                        alias_prefixes=True,
+                        alias_prefixes=True, group_grep=True, table_tabs=True, collapse_progress=True,
+                        collapse_passing_tests=True,
                         diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
@@ -223,6 +229,139 @@ def json_tables_restore(obj):
             out.append(item)
         return out
     return {k: json_tables_restore(v) for k, v in obj.items()}
+
+
+# --------------------------------------------------------------------------- #
+# grep results, tables, progress lines, passing tests
+# --------------------------------------------------------------------------- #
+_GREP_RE = re.compile(r"^(?P<path>[^\s:][^:\n]*?):(?P<line>\d+)(?P<sep>[:-])(?P<rest>.*)$")
+
+
+def group_grep(text: str, min_share: float = 0.7) -> str:
+    """`path:12:match` lines of the same file in a row -> the path once, then `  12:match` lines.
+
+    Lossless (grep_ungroup() rebuilds it). Only used when most lines look like grep -n output.
+    """
+    lines = text.split("\n")
+    parsed = [_GREP_RE.match(l) for l in lines]
+    nonempty = [l for l in lines if l.strip()]
+    if len(nonempty) < 4 or sum(1 for m in parsed if m) < min_share * len(nonempty):
+        return text
+    out, i, grouped = [], 0, False
+    while i < len(lines):
+        m = parsed[i]
+        j = i + 1
+        while m and j < len(lines) and parsed[j] and parsed[j].group("path") == m.group("path"):
+            j += 1
+        if m and j - i >= 2:
+            out.append(m.group("path") + ":")
+            out.extend(f"  {p.group('line')}{p.group('sep')}{p.group('rest')}" for p in parsed[i:j])
+            grouped = True
+            i = j
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out) if grouped else text
+
+
+def grep_ungroup(text: str) -> str:
+    """Inverse of group_grep (used by tests)."""
+    out, path = [], None
+    for line in text.split("\n"):
+        g = re.match(r"^  (\d+[:-].*)$", line)
+        if path is not None and g:
+            out.append(f"{path}:{g.group(1)}")
+            continue
+        path = line[:-1] if line.endswith(":") and not line.startswith(" ") and ":" not in line[:-1] else None
+        if path is None:
+            out.append(line)
+    return "\n".join(out)
+
+
+_COLS_RE = re.compile(r" {2,}")
+
+
+def table_tabs(text: str, min_rows: int = 4) -> str:
+    """Column-aligned tables (kubectl, docker ps, ls -l): the padding spaces become one tab.
+
+    Only for a block where every row then has exactly as many columns as the header, so an
+    empty cell can never shift values into the wrong column. Cell text is unchanged.
+    """
+    lines = text.split("\n")
+    out, i, changed = [], 0, False
+    while i < len(lines):
+        head = lines[i]
+        ncols = len(_COLS_RE.split(head.strip())) if _COLS_RE.search(head.strip()) else 0
+        j = i + 1
+        if ncols >= 3:
+            while (j < len(lines) and lines[j].strip()
+                   and len(_COLS_RE.split(lines[j].strip())) == ncols and "\t" not in lines[j]):
+                j += 1
+        if ncols >= 3 and j - i >= min_rows and "\t" not in head:
+            out.extend("\t".join(_COLS_RE.split(l.strip())) for l in lines[i:j])
+            changed = True
+            i = j
+        else:
+            out.append(head)
+            i += 1
+    return "\n".join(out) if changed else text
+
+
+_PROGRESS_KEY = re.compile(r"\b[0-9a-f]{7,}\b|\d+(?:[.,]\d+)?")
+_PROGRESS_HINT = re.compile(r"%|\b(progress|resolved|reused|downloaded|downloading|uploading|uploaded|extracting|"
+                            r"pulling|pushing|transferred|eta|[kmg]i?b/s|it/s|[kmg]i?b)\b", re.IGNORECASE)
+_METRIC = re.compile(r"\b(loss|acc|accuracy|precision|recall|f1|score)\b", re.IGNORECASE)
+
+
+def collapse_progress(text: str, min_run: int = 5) -> str:
+    """Runs of progress updates (same line, only numbers/hashes change, e.g. '... 4%', '... 8%')
+    keep only the last one. Lines with errors/warnings or training metrics are never touched."""
+    lines = text.split("\n")
+    out, i, changed = [], 0, False
+    while i < len(lines):
+        line = lines[i]
+        if _PROGRESS_HINT.search(line) and not IMPORTANT_RE.search(line) and not _METRIC.search(line):
+            key = _PROGRESS_KEY.sub("#", line)
+            j = i + 1
+            while j < len(lines) and _PROGRESS_KEY.sub("#", lines[j]) == key:
+                j += 1
+            if j - i >= min_run:
+                out.append(f"[tokentrim: {j - i - 1} earlier progress updates omitted]")
+                out.append(lines[j - 1])
+                changed = True
+                i = j
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out) if changed else text
+
+
+_PASS_RE = re.compile(
+    r"(::\S+ PASSED\b"                       # pytest -v
+    r"|\.\.\. ok$"                           # unittest -v, cargo test
+    r"|^\s*(✓|✔|√)\s"                        # jest, vitest, mocha
+    r"|^\s*--- PASS: |^=== (RUN|PAUSE|CONT)\s"  # go test -v
+    r"|^\s*PASS\s+\S+\.(test|spec)\.\w+"     # jest file lines
+    r"|^ok\s+\S+\s+[\d.]+s$)"                # go test package lines
+)
+
+
+def collapse_passing_tests(text: str, min_run: int = 20) -> str:
+    """Runs of 20+ 'test passed' lines become one count. Failures, errors and the summary stay."""
+    lines = text.split("\n")
+    out, i, changed = [], 0, False
+    while i < len(lines):
+        j = i
+        while j < len(lines) and _PASS_RE.search(lines[j]):
+            j += 1
+        if j - i >= min_run:
+            out.append(f"[tokentrim: {j - i} passing tests omitted]")
+            changed = True
+            i = j
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out) if changed else text
 
 
 ALIAS_MARK = "§"
@@ -519,7 +658,15 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
         text = minify_json(text, cfg.json_min_chars)
     if cfg.collapse_repeats:
         text = collapse_repeats(text, cfg.min_run)
+    if cfg.group_grep:
+        text = group_grep(text)
+    if cfg.table_tabs:
+        text = table_tabs(text)
     lossless = text
+    if cfg.collapse_progress:
+        text = collapse_progress(text)
+    if cfg.collapse_passing_tests:
+        text = collapse_passing_tests(text)
     if cfg.near_duplicates:
         text = collapse_repeats(text, cfg.min_run, near=True, exact=False)
     limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens

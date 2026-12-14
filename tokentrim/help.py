@@ -260,6 +260,47 @@ HELP = {
                                f"import {{ useState }} from 'react'" for i in range(25))},
         ],
     },
+    "group_grep": {
+        "details": "A search with grep -n prints the file name on every matching line. When one file has "
+                   "several matches in a row, the name is written once and the matching lines (with their "
+                   "line numbers) are listed under it.",
+        "tip": "Lossless: every line number and every match is kept, and the original can be rebuilt exactly.",
+        "examples": [
+            {"kind": "simple", "title": "Where a word appears in a book",
+             "caption": "Instead of writing the chapter name on every line, write it once and list the pages.",
+             "text": "\n".join(f"chapter_03_the_long_journey_home.txt:{p}:the dragon flew over the mountains"
+                               for p in (12, 18, 25, 31, 44, 52))
+                     + "\n" + "\n".join(f"chapter_07_the_return_of_the_king.txt:{p}:the dragon slept"
+                                         for p in (3, 9, 27, 40))},
+            {"kind": "technical", "title": "grep -rn for a function",
+             "caption": "`grep -rn fetchUser src/`: several matches in the same files.",
+             "text": "\n".join(f"src/services/userService.ts:{n}:  const user = await fetchUser(id{n})"
+                               for n in (14, 33, 57, 81, 102))
+                     + "\n" + "\n".join(f"src/pages/ProfilePage.tsx:{n}:  useEffect(() => {{ fetchUser(params.id) }}, [])"
+                                         for n in (22, 48, 63))},
+        ],
+    },
+    "table_tabs": {
+        "details": "Tools like kubectl, docker ps and ls -l line up their columns with many spaces. Those "
+                   "spaces are only there to look nice, so they are replaced by one tab between columns. "
+                   "This only happens when every row still has the same number of columns as the header, so "
+                   "an empty cell can never shift a value into the wrong column.",
+        "tip": "No value changes; only the padding between columns goes. Saves less than you might expect "
+               "(about 5-15%), because tokenizers already count a run of spaces as a single token.",
+        "examples": [
+            {"kind": "simple", "title": "A football league table",
+             "caption": "Columns lined up with spaces for the eye; one tab per column says the same.",
+             "text": "Team                 Played    Won    Lost    Points\n" + "\n".join(
+                 f"{t:<20} {16:<9} {w:<6} {16 - w:<7} {w * 3}" for t, w in
+                 [("Rosenborg", 11), ("Bodø/Glimt", 12), ("Molde", 9), ("Brann", 8), ("Viking", 7),
+                  ("Lillestrøm", 6), ("Vålerenga", 5), ("Tromsø", 4)])},
+            {"kind": "technical", "title": "kubectl get pods",
+             "caption": "Pods in a namespace, as kubectl prints them.",
+             "text": "NAME                                READY   STATUS    RESTARTS   AGE\n" + "\n".join(
+                 f"{'api-7d9f8b6c5-' + format(i * 7919 % 99999, '05x'):<35} 1/1     Running   0          {i + 1}d"
+                 for i in range(12))},
+        ],
+    },
     "collapse_repeats": {
         "details": "When the same line appears three or more times in a row (retries, waiting loops, "
                    "spinners), it is kept once with a note saying how many times it was repeated. The same "
@@ -365,6 +406,44 @@ HELP = {
                   "Now let me re-run the test to confirm the fix.")],
                  "Fixed: the discount was applied twice (once in coupons.ts and again in orderTotal). "
                  "I removed the duplicate in src/orders.ts and the test passes.")},
+        ],
+    },
+    "collapse_progress": {
+        "details": "Downloads, installs and builds print a new progress line every moment: 4%, 8%, 12%... "
+                   "Only the last one says where it ended, so the earlier updates are replaced by a short "
+                   "note. A line with an error or warning, or with training numbers like loss or accuracy, "
+                   "is never removed.",
+        "tip": "Lossy, but only intermediate progress goes. The full output is saved and the agent can get "
+               "it back with `tokentrim show`.",
+        "examples": [
+            {"kind": "simple", "title": "Charging a phone",
+             "caption": "You only need to know it reached 100%, not every step on the way.",
+             "text": "\n".join(f"Battery charging: {p}% (about {100 - p} minutes left)" for p in range(5, 101, 5))},
+            {"kind": "technical", "title": "pip install",
+             "caption": "pip downloading a large package, as an agent sees it.",
+             "text": "Collecting torch==2.6.0\n" + "\n".join(
+                 f"  Downloading torch-2.6.0-cp312-none-macosx_11_0_arm64.whl ({p * 7.5:.1f}/750.0 MB) {p}%"
+                 for p in range(2, 101, 2)) + "\nInstalling collected packages: torch\nSuccessfully installed torch-2.6.0"},
+        ],
+    },
+    "collapse_passing_tests": {
+        "details": "Test runners in verbose mode print one line for every test that passed. With hundreds "
+                   "of tests, the one failure is hard to find and the passing lines cost most of the tokens. "
+                   "Runs of 20 or more passing lines become one count. Every failure, error and the final "
+                   "summary are kept.",
+        "tip": "Lossy, but only \u201cpassed\u201d lines go. Works for pytest, unittest, Jest, Vitest, Mocha, "
+               "go test and cargo test. The full output is saved for `tokentrim show`.",
+        "examples": [
+            {"kind": "simple", "title": "A class register",
+             "caption": "Read out the two pupils who are missing, not the 28 who are here.",
+             "text": "\n".join(f"pupil_{n:02d}::present PASSED" for n in range(1, 29))
+                     + "\npupil_29::present FAILED (sick)\npupil_30::present FAILED (dentist)\n28 present, 2 absent"},
+            {"kind": "technical", "title": "pytest -v",
+             "caption": "A test suite with one failing test among many passing ones.",
+             "text": "\n".join(f"tests/test_orders.py::test_case_{n:03d} PASSED" for n in range(60))
+                     + "\ntests/test_orders.py::test_total FAILED\nE   AssertionError: assert 90 == 100\n"
+                     + "\n".join(f"tests/test_users.py::test_case_{n:03d} PASSED" for n in range(40))
+                     + "\n========= 1 failed, 100 passed in 3.21s ========="},
         ],
     },
     "near_duplicates": {
