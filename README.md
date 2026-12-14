@@ -56,8 +56,38 @@ of input tokens **with the same task success rate**, and to measure that claim r
 Progress and ownership are tracked on the Kanban board (issues labelled `must` / `should` / `nice`,
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
 
+## Results so far
+All numbers are measured and can be re-run: `python3 benchmarks/compare_tools.py` (offline) and
+`python3 benchmarks/agent_ab.py` (real Claude Code sessions). Raw data: [benchmarks/results/](benchmarks/results/).
+
+**Real agent sessions with MCP tools** that return full output (test runs, build logs, service logs, JSON),
+5 tasks × 2 runs per setup, Claude Code:
+
+| Setup | Sonnet 5.5: cost / run | Haiku 5.5: cost / run | Tasks passed |
+|---|---|---|---|
+| No tool | $0.095 | $0.007 | 20/20 |
+| **TokenTrim (balanced)** | **$0.050 (−47%)** | **$0.005 (−23%)** | **20/20** |
+| caveman | $0.097 (+2%) | $0.008 (+15%) | 20/20 |
+| rtk | passes MCP results through unchanged (`rtk pipeline explain`), so same as no tool | | |
+
+**Offline, 12 typical tool outputs** (o200k tokens; "lost" = an important line is gone for good):
+
+| Tool | Saved | Lost |
+|---|---|---|
+| **TokenTrim balanced** | **79%** | **0** (1 row hidden but recoverable with `tokentrim show`) |
+| TokenTrim aggressive | 87% | 0 |
+| rtk | 64% | 3 (the crash-looping pod, 59 of 60 API rows, the final npm line) |
+| caveman (offline compressor) | 17% | 0 |
+
+**Honest limits.** With shell commands, current models filter output themselves (`| tail`, `grep`), so in those
+sessions every tool's effect was within noise (TokenTrim about −5%; caveman +50% to +82% because of its fixed
+overhead). TokenTrim pays off where large tool results reach the model: MCP and API tools, CI and log tools, and
+apps that send tool output straight to an LLM. Claude Code itself saves very large tool results (~100 KB+) to a
+file, so the gain is on results below that size. 2 runs per task and model; one agent (Claude Code).
+
 ## Status
-A working prototype exists: trimming engine (10 rules), proxy for any LLM provider with real usage tracking and an optional
-local response cache, CLI, and a settings UI (`tokentrim ui`) with a checkbox per rule, live savings,
-real usage/cost, and a simple and a technical example per rule. 61 unit tests.
+Working prototype: trimming engine (17 rules, lossless by default; anything cut is saved and the agent gets it
+back with `tokentrim show <id>`), proxy for any LLM provider (Anthropic, OpenAI, Gemini, Ollama, every
+OpenAI-compatible API) with real usage tracking, CLI, settings UI (`tokentrim ui`) with a checkbox, a live savings
+overview and examples per rule, and a benchmark suite comparing TokenTrim with caveman and rtk. 103 unit tests.
 Run `python3 -m unittest discover -s tests`.
