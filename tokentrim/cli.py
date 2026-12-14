@@ -77,7 +77,16 @@ def cmd_proxy(args) -> int:
         cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
     else:
         cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
-    serve(args.upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache)
+    from .providers import client_hint, resolve_upstream
+    try:
+        upstream = resolve_upstream(args.upstream)
+    except ValueError as e:
+        sys.stderr.write(f"tokentrim: {e}\n")
+        return 2
+    hint = client_hint(args.upstream, args.port)
+    if hint:
+        sys.stderr.write(f"[tokentrim] point your agent at the proxy: {hint}\n")
+    serve(upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache)
     return 0
 
 
@@ -140,7 +149,9 @@ def main(argv=None) -> int:
     sp.set_defaults(func=cmd_count)
 
     sp = sub.add_parser("proxy", help="run a local proxy that trims every request your agent sends")
-    sp.add_argument("--upstream", default="https://api.anthropic.com")
+    sp.add_argument("--upstream", default="anthropic",
+                    help="provider name (anthropic, openai, gemini, openrouter, groq, deepseek, mistral, xai, "
+                         "together, ollama, lmstudio) or any base URL (default: anthropic)")
     sp.add_argument("--port", type=int, default=8787)
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("-v", "--verbose", action="store_true")

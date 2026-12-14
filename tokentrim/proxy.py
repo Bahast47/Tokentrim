@@ -32,7 +32,10 @@ from . import settings
 from .settings import LiveConfig
 from .usage import UsageTracker
 
-_TRIM_PATHS = re.compile(r"/(messages|chat/completions|responses)(/count_tokens)?/?$")
+# Anthropic / OpenAI / OpenAI-compatible / Ollama paths, and Gemini + Vertex AI ":method" paths.
+# Group 1 or 2 set = token counting only: trimmed, but not recorded as an LLM call.
+_TRIM_PATHS = re.compile(r"(?:/(?:messages|chat/completions|responses|api/chat)(/count_tokens)?/?"
+                         r"|:(?:generateContent|streamGenerateContent|rawPredict|streamRawPredict|(countTokens)))$")
 _HOP = {"host", "content-length", "connection", "keep-alive", "proxy-connection",
         "transfer-encoding", "te", "trailer", "upgrade", "accept-encoding"}
 MAX_CACHE_BODY = 50 * 1024 * 1024
@@ -146,7 +149,7 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
 
             path_only = self.path.split("?", 1)[0]
             match = _TRIM_PATHS.search(path_only) if method == "POST" else None
-            is_llm_call = bool(match) and not match.group(2)  # count_tokens is trimmed but not recorded
+            is_llm_call = bool(match) and not (match.group(1) or match.group(2))
             res = None
             if body and match and not self.headers.get("Content-Encoding"):
                 try:

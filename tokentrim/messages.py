@@ -1,4 +1,12 @@
-"""Trim whole LLM API request bodies (Anthropic Messages, OpenAI Chat & Responses).
+"""Trim whole LLM API request bodies.
+
+Supported request formats (together they cover almost every LLM provider):
+  * Anthropic Messages      (also Vertex AI / Claude-compatible APIs)
+  * OpenAI Chat Completions (also every "OpenAI-compatible" API: OpenRouter, Groq, DeepSeek,
+                             Mistral, xAI, Together, Azure OpenAI, LM Studio, vLLM, Ollama /v1, ...)
+  * OpenAI Responses
+  * Google Gemini           (generateContent / streamGenerateContent, also on Vertex AI)
+  * Ollama native           (/api/chat)
 
 Only *tool outputs*, *images* and (if enabled) *short AI progress messages* next to
 tool calls are touched. System prompts, user text, final answers, tool calls and
@@ -40,8 +48,33 @@ class TrimResult:
 # --------------------------------------------------------------------------- #
 # images
 # --------------------------------------------------------------------------- #
+class _Slot:
+    """Lets a list element be used like a dict entry: container.get(i) / container[i] = v."""
+
+    def __init__(self, items: list):
+        self.items = items
+
+    def get(self, i):
+        return self.items[i]
+
+    def __setitem__(self, i, value):
+        self.items[i] = value
+
+
+def _ollama_images(msg: dict) -> "list | None":
+    """Ollama native messages carry images as a plain list of base64 strings."""
+    imgs = msg.get("images")
+    if "role" in msg and isinstance(imgs, list) and imgs and all(isinstance(x, str) for x in imgs):
+        return imgs
+    return None
+
+
 def _image_ref(block: dict):
     """If block is an image, return (container, key) where its base64/data-URL lives, else None."""
+    inline = block.get("inlineData") or block.get("inline_data")                # Gemini
+    if isinstance(inline, dict):
+        mime = inline.get("mimeType") or inline.get("mime_type") or ""
+        return (inline, "data") if str(mime).startswith("image/") else None
     t = block.get("type")
     if t == "image" and isinstance(block.get("source"), dict):            # Anthropic
         src = block["source"]
@@ -73,7 +106,12 @@ def _walk_images(obj, fn) -> None:
         if ref is not None:
             fn(*ref)
             return
+        imgs = _ollama_images(obj)
         for v in obj.values():
+            if imgs is not None and v is imgs:                                  # Ollama native
+                for i in range(len(imgs)):
+                    fn(_Slot(imgs), i)
+                continue
             _walk_images(v, fn)
     elif isinstance(obj, list):
         for v in obj:
@@ -86,11 +124,16 @@ def _without_images(obj):
         ref = _image_ref(obj)
         if ref is not None:
             container, key = ref
-            _, data = _split_data(container.get(key)) if key else ("", "")
+            _, data = _split_data(container.get(key)) if key is not None else ("", "")
             tokens, _ = tokens_for_b64(data)
             return {"type": "image"}, tokens
         total, out = 0, {}
+        imgs = _ollama_images(obj)
         for k, v in obj.items():
+            if imgs is not None and v is imgs:
+                out[k] = [{"type": "image"} for _ in imgs]
+                total += sum(tokens_for_b64(_split_data(x)[1])[0] for x in imgs)
+                continue
             out[k], t = _without_images(v)
             total += t
         return out, total
@@ -109,7 +152,7 @@ def describe_images(body: dict) -> dict:
     body = copy.deepcopy(body)
 
     def note(container, key):
-        if not key:
+        if key is None:
             return
         prefix, data = _split_data(container.get(key))
         if not data:
@@ -123,7 +166,8 @@ def describe_images(body: dict) -> dict:
 
 
 def count_request_tokens(body: dict) -> int:
-    parts = [body.get(k) for k in ("system", "messages", "input", "instructions") if body.get(k)]
+    parts = [body.get(k) for k in ("system", "messages", "input", "instructions",
+                                   "contents", "systemInstruction", "system_instruction") if body.get(k)]
     stripped, image_tokens = _without_images(parts)
     return estimate_tokens(json.dumps(stripped, ensure_ascii=False)) + image_tokens
 
@@ -188,6 +232,16 @@ class _State:
         self.previous.append((str(ref or "above"), new))
         return new
 
+    def process_json(self, value, ref, old: bool):
+        """Trim every string inside a JSON value (Gemini functionResponse.response)."""
+        if isinstance(value, str):
+            return self._text(value, ref, old)
+        if isinstance(value, dict):
+            return {k: self.process_json(v, ref, old) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.process_json(v, ref, old) for v in value]
+        return value
+
     def process(self, content, ref, old: bool):
         if isinstance(content, str):
             return self._text(content, ref, old)
@@ -216,7 +270,7 @@ def _shrink_images(obj, max_px: int) -> int:
 
     def shrink(container, key):
         nonlocal count
-        if not key:
+        if key is None:
             return
         prefix, data = _split_data(container.get(key))
         small = shrink_b64(data, max_px) if data else None
@@ -271,6 +325,19 @@ def _remove_narration(body: dict, max_chars: int) -> int:
                     continue
             kept_items.append(item)
         body["input"] = kept_items
+
+    contents = body.get("contents")
+    if isinstance(contents, list):                                          # Gemini
+        for c in contents:
+            if not isinstance(c, dict) or c.get("role") != "model" or not isinstance(c.get("parts"), list):
+                continue
+            parts = c["parts"]
+            if not any(isinstance(p, dict) and ("functionCall" in p or "function_call" in p) for p in parts):
+                continue
+            # only plain {"text": ...} parts; parts with thought / thoughtSignature are kept
+            kept = [p for p in parts if not (isinstance(p, dict) and set(p) == {"text"} and short(p["text"]))]
+            removed += len(parts) - len(kept)
+            c["parts"] = kept
     return removed
 
 
@@ -302,9 +369,20 @@ def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
             if isinstance(item, dict) and item.get("type") == "function_call_output":
                 item["output"] = st.process(item.get("output"), item.get("call_id"), idx < boundary)
 
+    contents = body.get("contents")
+    if isinstance(contents, list):  # Google Gemini
+        boundary = _old_boundary(len(contents), cfg)
+        for idx, c in enumerate(contents):
+            if not isinstance(c, dict) or not isinstance(c.get("parts"), list):
+                continue
+            for part in c["parts"]:
+                fr = isinstance(part, dict) and (part.get("functionResponse") or part.get("function_response"))
+                if isinstance(fr, dict) and "response" in fr:
+                    fr["response"] = st.process_json(fr["response"], fr.get("id") or fr.get("name"), idx < boundary)
+
     images = 0
     if cfg.shrink_images:
-        images = _shrink_images([body.get("messages"), body.get("input")], cfg.max_image_px)
+        images = _shrink_images([body.get("messages"), body.get("input"), body.get("contents")], cfg.max_image_px)
 
     narration = _remove_narration(body, cfg.narration_max_chars) if cfg.remove_narration else 0
 

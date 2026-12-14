@@ -32,17 +32,19 @@ No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token count
 # 0. Settings UI: tick the rules you want, see the savings live, save them for the proxy
 tokentrim ui                                         # opens http://127.0.0.1:8790
 
-# 1. Proxy: trims every request your agent sends (Anthropic, OpenAI chat & responses)
-tokentrim proxy --upstream https://api.anthropic.com --port 8787   # uses the settings saved in the UI
+# 1. Proxy: trims every request your agent sends, for any LLM provider
+tokentrim proxy --upstream anthropic --port 8787    # uses the settings saved in the UI
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787     # then start your agent
 tokentrim stats                                      # savings + real usage reported by the API
 
+# Other providers: a short name or any base URL. The proxy prints how to point your agent at it.
+tokentrim proxy --upstream openai --port 8788       # export OPENAI_BASE_URL=http://127.0.0.1:8788/v1
+tokentrim proxy --upstream gemini                   # Google Gemini (native API)
+tokentrim proxy --upstream ollama                   # local models: export OLLAMA_HOST=http://127.0.0.1:8787
+tokentrim proxy --upstream https://my-llm.example.com   # any OpenAI-compatible server (vLLM, LiteLLM, ...)
+
 # Local response cache (benchmarks/tests only): identical requests are answered from disk
 tokentrim proxy --cache ./replay-cache
-
-# OpenAI-compatible:
-tokentrim proxy --upstream https://api.openai.com --port 8788
-export OPENAI_BASE_URL=http://127.0.0.1:8788/v1
 
 # 2. Wrap noisy commands (useful in agent instructions / AGENTS.md)
 tokentrim run -- npm test          # trimmed output, original exit code
@@ -52,6 +54,20 @@ make 2>&1 | tokentrim trim -l aggressive
 tokentrim messages request.json > trimmed.json
 tokentrim count somefile.log
 ```
+
+### Supported providers
+
+| API format | Providers | Short names |
+|---|---|---|
+| Anthropic Messages | Anthropic, Claude on Vertex AI (`:rawPredict`) | `anthropic` |
+| OpenAI Chat Completions | OpenAI, Azure OpenAI and every OpenAI-compatible API: OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, LM Studio, vLLM, LiteLLM, Ollama `/v1`, Gemini's OpenAI endpoint | `openai`, `openrouter`, `groq`, `deepseek`, `mistral`, `xai`, `together`, `lmstudio` |
+| OpenAI Responses | OpenAI | `openai` |
+| Google Gemini | Gemini API, Gemini on Vertex AI | `gemini` |
+| Ollama native (`/api/chat`) | Ollama | `ollama` |
+
+Any provider not in the list works with its base URL: `--upstream https://...`.
+Not supported: **AWS Bedrock**, because its requests are signed (SigV4) and changing the body breaks the signature.
+Use Bedrock through an OpenAI-compatible gateway such as LiteLLM instead.
 
 Python API:
 

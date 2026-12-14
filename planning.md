@@ -40,3 +40,4 @@ updated, and the issue is moved to *Done* on the board.
 | 49 | Settings UI: checkbox per rule, live token/cost overview, example inputs, settings shared with proxy (27 tests) | Bahast47 | |
 | 49 | Help pop-ups with a simple + technical example per rule | Bahast47 | |
 | 49 | Diff re-reads, screenshot shrinking, real usage + cache-hit tracking, local response cache (45 tests) | Bahast47 | |
+| 51 | Any LLM: Gemini + Ollama native formats, provider names (`--upstream gemini`), Vertex AI paths (61 tests) | Bahast47 | Bedrock not supported (signed requests) |

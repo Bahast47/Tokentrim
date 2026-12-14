@@ -28,7 +28,7 @@ of input tokens **with the same task success rate**, and to measure that claim r
 | Must have | Should have | Nice to have |
 |---|---|---|
 | Trimming engine (ANSI, whitespace, JSON minify, repeat collapse, dedupe, diff re-reads, smart truncation) | Docker image, published by CI/CD to GitHub Container Registry | **AI summarisation** of old tool outputs (LLM via Anthropic/OpenAI API or local Ollama) |
-| Proxy for Anthropic + OpenAI APIs, with streaming | Real usage tracking from API responses (cache hits, cost) in the dashboard | **LLM-as-judge** quality check of trimmed and untrimmed runs |
+| Proxy that works with any LLM: Anthropic, OpenAI, Gemini, Ollama and every OpenAI-compatible API (OpenRouter, Groq, DeepSeek, Mistral, LM Studio, ...), with streaming | Real usage tracking from API responses (cache hits, cost) in the dashboard | **LLM-as-judge** quality check of trimmed and untrimmed runs |
 | CLI (`trim`, `run`, `proxy`, `stats`, `ui`) + settings UI with live savings overview | Stats stored in SQLite | Per-tool rule configuration (YAML) |
 | Unit tests + GitHub Actions CI | Benchmark harness (token savings + task success), with a local response cache for free replays | OpenCode / VS Code plugin |
 | Documentation | Screenshot/image shrinking | Publish as a PyPI package |
@@ -56,7 +56,7 @@ Progress and ownership are tracked on the Kanban board (issues labelled `must` /
 one milestone per sprint) and in the progress log in [planning.md](planning.md).
 
 ## Status
-A working prototype exists: trimming engine (10 rules), proxy with real usage tracking and an optional
+A working prototype exists: trimming engine (10 rules), proxy for any LLM provider with real usage tracking and an optional
 local response cache, CLI, and a settings UI (`tokentrim ui`) with a checkbox per rule, live savings,
-real usage/cost, and a simple and a technical example per rule. 49 unit tests.
+real usage/cost, and a simple and a technical example per rule. 61 unit tests.
 Run `python3 -m unittest discover -s tests`.
