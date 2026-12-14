@@ -78,7 +78,7 @@ def transcript_stats(events: "list[dict]") -> dict:
     wrote an alias (§N) into a tool call instead of the real path. Trimming is deterministic, so
     re-running it on the local transcript shows exactly what the model saw through the proxy."""
     cfg = Config.from_level("balanced")
-    aliased = leaks = calls = text_leaks = 0
+    aliased = leaks = calls = text_leaks = tests_collapsed = 0
     for ev in events:
         for block in ((ev.get("message") or {}).get("content") or []):
             if not isinstance(block, dict):
@@ -93,11 +93,12 @@ def transcript_stats(events: "list[dict]") -> dict:
                 content = block.get("content")
                 texts = [content] if isinstance(content, str) else [
                     b.get("text", "") for b in content or [] if isinstance(b, dict)]
-                if any(ALIAS_NOTE in trim_text(t, cfg) for t in texts if t):
-                    aliased += 1
+                trimmed = [trim_text(t, cfg) for t in texts if t]
+                aliased += any(ALIAS_NOTE in t for t in trimmed)
+                tests_collapsed += any("passing tests omitted]" in t for t in trimmed)
     final = next((e.get("result") or "" for e in reversed(events) if e.get("type") == "result"), "")
     return {"tool_calls": calls, "results_with_aliases": aliased, "alias_leaks": leaks,
-            "text_alias_leaks": text_leaks, "final_paths": sum(1 for l in final.split("\n") if "src/modules/" in l)}
+            "text_alias_leaks": text_leaks, "results_tests_collapsed": tests_collapsed, "final_paths": sum(1 for l in final.split("\n") if "src/modules/" in l)}
 
 
 def parse_report(stdout: str) -> dict:
@@ -142,7 +143,9 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     passed, note = task.check(root)
     row = {"task": task.name, "setup": setup, "repeat": repeat, "model": model, "passed": passed,
            "check": note, "wall_s": round(time.time() - t, 1), **rep}
-    if "alias_leaks" in row:
+    if row.get("results_tests_collapsed"):
+        note += f"  test results shortened={row['results_tests_collapsed']}"
+    if "alias_leaks" in row and task.name.startswith("alias-edit"):
         note += (f"  aliased results={row['results_with_aliases']} leaks: calls={row['alias_leaks']} "
                  f"text={row.get('text_alias_leaks', '?')} paths in reply={row.get('final_paths', '?')}")
     with _lock:
