@@ -35,7 +35,7 @@ sys.path.insert(0, ROOT)
 
 from agent_tasks import EXTRA_TASKS, TASKS  # noqa: E402
 
-from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, trim_text  # noqa: E402
+from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, estimate_tokens, trim_text  # noqa: E402
 
 SETUPS = ["direct", "tokentrim", "caveman", "direct-plain", "tokentrim-plain"]
 
@@ -55,7 +55,10 @@ ISOLATED = ["--setting-sources", "project,local", "--strict-mcp-config",
             "--settings", json.dumps({"disableAllHooks": True}), "--disable-slash-commands"]
 
 
-def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
+MCP_SERVER = os.path.join(HERE, "mcp_bench_server.py")
+
+
+def claude_cmd(setup: str, prompt: str, model: str, mcp_root: "str | None" = None) -> "tuple[list[str], dict]":
     cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose",
            "--permission-mode", "bypassPermissions", "--max-turns", "40", "--no-session-persistence"]
     env = {k: v for k, v in os.environ.items()
@@ -63,6 +66,11 @@ def claude_cmd(setup: str, prompt: str, model: str) -> "tuple[list[str], dict]":
     env["DO_NOT_TRACK"] = "1"
     if setup.startswith(("direct", "tokentrim")):
         cmd += ISOLATED
+    if mcp_root:  # MCP task: information only through the bench MCP tools, no shell to filter with
+        cmd += ["--mcp-config", json.dumps({"mcpServers": {"bench": {
+                    "command": sys.executable, "args": [MCP_SERVER, mcp_root]}}}),
+                "--disallowedTools", "Bash"]
+        env["MAX_MCP_OUTPUT_TOKENS"] = "100000"  # like an agent without an output limit
     if setup.endswith("-plain"):
         cmd += ["--system-prompt", PLAIN_PROMPT]
         env["BASH_MAX_OUTPUT_LENGTH"] = PLAIN_MAX_OUTPUT
@@ -88,7 +96,7 @@ def transcript_stats(events: "list[dict]") -> dict:
     wrote an alias (§N) into a tool call instead of the real path. Trimming is deterministic, so
     re-running it on the local transcript shows exactly what the model saw through the proxy."""
     cfg = Config.from_level("balanced")
-    aliased = leaks = calls = text_leaks = tests_collapsed = 0
+    aliased = leaks = calls = text_leaks = tests_collapsed = out_before = out_after = 0
     for ev in events:
         for block in ((ev.get("message") or {}).get("content") or []):
             if not isinstance(block, dict):
@@ -104,11 +112,14 @@ def transcript_stats(events: "list[dict]") -> dict:
                 texts = [content] if isinstance(content, str) else [
                     b.get("text", "") for b in content or [] if isinstance(b, dict)]
                 trimmed = [trim_text(t, cfg) for t in texts if t]
+                out_before += sum(estimate_tokens(t) for t in texts if t)
+                out_after += sum(estimate_tokens(t) for t in trimmed)
                 aliased += any(ALIAS_NOTE in t for t in trimmed)
                 tests_collapsed += any("passing tests omitted]" in t for t in trimmed)
     final = next((e.get("result") or "" for e in reversed(events) if e.get("type") == "result"), "")
     return {"tool_calls": calls, "results_with_aliases": aliased, "alias_leaks": leaks,
-            "text_alias_leaks": text_leaks, "results_tests_collapsed": tests_collapsed, "final_paths": sum(1 for l in final.split("\n") if "src/modules/" in l)}
+            "text_alias_leaks": text_leaks, "results_tests_collapsed": tests_collapsed,
+            "tool_output_tokens": out_before, "tool_output_tokens_balanced": out_after, "final_paths": sum(1 for l in final.split("\n") if "src/modules/" in l)}
 
 
 def parse_report(stdout: str) -> dict:
@@ -139,7 +150,7 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)
     task.setup(root)
-    cmd, env = claude_cmd(setup, task.prompt, model)
+    cmd, env = claude_cmd(setup, task.prompt, model, root if getattr(task, "mcp", False) else None)
     t = time.time()
     try:
         p = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=1200)
@@ -153,6 +164,8 @@ def run_one(task_cls, setup: str, repeat: int, model: str, workdir: str) -> dict
     passed, note = task.check(root)
     row = {"task": task.name, "setup": setup, "repeat": repeat, "model": model, "passed": passed,
            "check": note, "wall_s": round(time.time() - t, 1), **rep}
+    if row.get("tool_output_tokens"):
+        note += f"  tool output ~{row['tool_output_tokens']:,} tok (balanced: ~{row['tool_output_tokens_balanced']:,})"
     if row.get("results_tests_collapsed"):
         note += f"  test results shortened={row['results_tests_collapsed']}"
     if "alias_leaks" in row and task.name.startswith("alias-edit"):
@@ -295,13 +308,15 @@ def main() -> int:
                 proxy.terminate()
 
     runs = load_runs()
-    groups = [("Simple agent without output filtering (\"-plain\" setups)",
+    groups = [("MCP tools with full output (the model cannot filter)",
+               [r for r in runs if r["task"].startswith("mcp-")]),
+              ("Simple agent without output filtering (\"-plain\" setups)",
                [r for r in runs if r["setup"].endswith("-plain")]),
               ("Alias check (does the agent write real paths after seeing §N aliases?)",
                [r for r in runs if r["task"].startswith("alias-edit") and not r["setup"].endswith("-plain")]),
               ("Long tasks (many turns, big outputs)", [r for r in runs if r["task"].startswith("long-")
                                                         and not r["setup"].endswith("-plain")]),
-              ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith("long-")
+              ("Short tasks (3-5 turns)", [r for r in runs if not r["task"].startswith(("long-", "mcp-"))
                                            and not r["task"].startswith("alias-edit")
                                            and not r["setup"].endswith("-plain")])]
     sections = []

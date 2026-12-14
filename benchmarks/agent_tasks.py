@@ -541,3 +541,68 @@ class AliasEdit(Task):
 
 
 EXTRA_TASKS = [AliasEdit]  # not in TASKS: run with --tasks alias-edit
+
+
+# --------------------------------------------------------------------------- #
+# MCP variants: the agent gets its information only through MCP tools that return
+# full output (mcp_bench_server.py). Bash is switched off, so the model cannot filter.
+# --------------------------------------------------------------------------- #
+class McpFixBug(FixBugBigSuite):
+    name = "mcp-fix-bug"
+    mcp = True
+    prompt = ("Use the run_tests tool to run the test suite, then fix the bug in the source code so that all "
+              "tests pass. Do not change the tests. Run run_tests again at the end to confirm.")
+
+
+class McpFiveBugs(MultiBugFix):
+    name = "mcp-five-bugs"
+    mcp = True
+    prompt = ("Use the run_tests tool to run the test suite. Many tests fail because of several separate bugs in "
+              "the inventory/ package. Fix them in inventory/ (do not change the tests) and use run_tests again "
+              "until every test passes.")
+
+
+class McpBuild(BuildError):
+    name = "mcp-build"
+    mcp = True
+    prompt = ("Use the run_build tool to run the build. It fails. Find the cause and fix it in src/ so the build "
+              "succeeds, then run run_build again to confirm.")
+
+
+class McpOps(OpsIncident):
+    name = "mcp-ops-incident"
+    mcp = True
+    prompt = ("Users report three problems: cache errors, crashing background workers, and failed file uploads. "
+              "Read docs/runbook.md, look at the service logs with the get_logs tool (services: app, "
+              "nginx_access, worker) and fix all three in config/app.yaml. Do not change any other setting.")
+
+
+class McpOrders(Task):
+    name = "mcp-orders"
+    mcp = True
+    prompt = ("Use the query_orders tool. How many refunded orders were placed by customers in Bergen, and what "
+              "is their total amount? Write the answer to answer.txt as two numbers on one line: "
+              "<count> <total with 2 decimals>.")
+
+    def setup(self, root):
+        orders, n, total = [], 0, 0.0
+        for i in range(300):
+            city = ["Oslo", "Bergen", "Trondheim", "Stavanger"][i % 4]
+            status = "refunded" if i % 23 == 5 else ("failed" if i % 17 == 0 else "paid")
+            amount = round((i * 37) % 900 + 49.5 + (i % 10) / 10, 2)
+            if status == "refunded" and city == "Bergen":
+                n, total = n + 1, total + amount
+            orders.append({"id": 70000 + i, "created": f"2026-11-{1 + i % 28:02d}T{8 + i % 10}:{i % 60:02d}:00Z",
+                           "status": status, "amount": amount, "currency": "NOK",
+                           "customer": {"id": f"c{_h(i, 6)}", "name": f"Customer {_h(i + 1, 5)}", "city": city},
+                           "items": [{"sku": f"SKU-{_h(i + k, 4).upper()}", "qty": 1 + (i + k) % 3} for k in range(2)]})
+        self.expected = f"{n} {total:.2f}"
+        _write(root, {"data/orders.json": json.dumps(orders)})
+
+    def check(self, root):
+        got = " ".join(_read(root, "answer.txt").split())
+        return got == self.expected, f"answer={got!r} expected={self.expected!r}"
+
+
+MCP_TASKS = [McpFixBug, McpFiveBugs, McpBuild, McpOps, McpOrders]
+EXTRA_TASKS += MCP_TASKS
