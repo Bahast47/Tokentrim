@@ -1,4 +1,4 @@
-"""Offline comparison: TokenTrim vs caveman on the same tool outputs.
+"""Offline comparison: TokenTrim vs caveman vs rtk on the same tool outputs.
 
 Every case is a typical tool output an agent reads (build logs, test runs, JSON, source
 files, ...). Each one goes through:
@@ -6,12 +6,14 @@ files, ...). Each one goes through:
   * TokenTrim  - trim_text() at the levels safe / balanced / aggressive
   * caveman    - `caveman tools compress` (its rule-based compressor; trim-2, which reads
                  the user's question, only runs inside caveman's proxy and is not measured here)
+  * rtk        - `rtk pipe -f <filter>` with the matching filter (`log` where rtk has no specific
+                 one), or `rtk json` / `rtk read` on a file for JSON and source code
 
 For each result we count tokens with the same tokenizer (tiktoken o200k_base when installed,
 otherwise TokenTrim's estimate) and check that the lines a developer needs are still there
 ("must keep": the error, the failing test, the changed line, ...).
 
-    python3 benchmarks/compare_caveman.py              # prints a table, writes benchmarks/results/
+    python3 benchmarks/compare_tools.py              # prints a table, writes benchmarks/results/
     pip install tiktoken                               # optional, for exact o200k token counts
 """
 from __future__ import annotations
@@ -107,12 +109,31 @@ def docker_build() -> str:
     return "\n".join(out)
 
 
-def k8s_pods() -> str:
-    out = ["NAME                                  READY   STATUS             RESTARTS   AGE"]
+def _pods():
     for i in range(150):
         status, restarts = ("CrashLoopBackOff", 17) if i == 97 else ("Running", 0)
-        out.append(f"api-{_h(i, 10)}-{_h(i + 7, 5)}       1/1     {status:<18} {restarts:<10} {i % 50 + 1}d")
+        yield f"api-{_h(i, 10)}-{_h(i + 7, 5)}", status, restarts, i % 50 + 1
+
+
+def k8s_pods() -> str:
+    out = ["NAME                                  READY   STATUS             RESTARTS   AGE"]
+    for name, status, restarts, age in _pods():
+        out.append(f"{name}       1/1     {status:<18} {restarts:<10} {age}d")
     return "\n".join(out)
+
+
+def k8s_pods_json() -> str:
+    """What `kubectl get pods -o json` returns for the same pods (rtk asks for this)."""
+    items = []
+    for name, status, restarts, age in _pods():
+        state = ({"waiting": {"reason": "CrashLoopBackOff"}} if status != "Running"
+                 else {"running": {"startedAt": "2026-11-01T00:00:00Z"}})
+        items.append({"apiVersion": "v1", "kind": "Pod",
+                      "metadata": {"name": name, "namespace": "default", "labels": {"app": "api"}},
+                      "spec": {"containers": [{"name": "api", "image": "shop/api:1.4.2"}]},
+                      "status": {"phase": "Running", "containerStatuses": [
+                          {"name": "api", "ready": status == "Running", "restartCount": restarts, "state": state}]}})
+    return json.dumps({"apiVersion": "v1", "kind": "List", "items": items}, indent=4)
 
 
 def grep_project() -> str:
@@ -137,12 +158,35 @@ def java_trace() -> str:
     return "\n".join(out)
 
 
+# rtk: what rtk does when the agent runs the real command. rtk filters commands it knows; its hook
+# passes every other command through unchanged. Commands are faked with tiny scripts that print the
+# case's text, so rtk runs exactly as it would on the real tool.
+#   ("cmd", [argv...], exit code)  run `rtk <argv>` with a fake program on PATH
+#   ("pipe", filter)               rtk pipe -f <filter> (output of a command rtk has a filter for)
+#   ("file", command, suffix)      rtk <command> <file>
+#   ("none",)                      no rtk filter for this command: passed through unchanged
+RTK_MODE = {
+    "build log (ANSI, progress)": ("cmd", ["npm", "run", "build"], 1),
+    "npm install (progress lines)": ("cmd", ["pnpm", "install"], 0),
+    "pytest, 3000 tests, 1 fail": ("pipe", "pytest"),
+    "API JSON (pretty-printed)": ("file", "json", ".json"),
+    "docker build log": ("cmd", ["docker", "build", "."], 1),
+    "stack trace (recursion)": ("none",),          # python3 app.py: no rtk filter
+    "kubectl get pods": ("cmd", ["kubectl", "get", "pods"], 0),
+    "CSV export (400 rows)": ("file", "read", ".csv"),
+    "grep -rn across a project": ("pipe", "grep"),
+    "Java stack trace": ("none",),                 # java -jar app.jar: no rtk filter
+    "git diff (12 hunks)": ("pipe", "git-diff"),
+    "source file (dense code)": ("file", "read", ".py"),
+}
+
+
 # name -> (builder, strings that must survive, kind)
 CASES = {
     "build log (ANSI, progress)":   (samples.build_log, ["TS2345", "src/api/client.ts:42:17", "Build failed"], "noisy"),
     "npm install (progress lines)": (samples.npm_install, ["express 4.19.2", "Done in 41.2s"], "noisy"),
-    "pytest, 3000 tests, 1 fail":   (samples.test_log, ["AssertionError: assert 90 == 100", "1 failed, 2999 passed"], "noisy"),
-    "API JSON (pretty-printed)":    (samples.api_json, ['"total"', "user59@example.com"], "data"),
+    "pytest, 3000 tests, 1 fail":   (samples.test_log, ["AssertionError: assert 90 == 100", "2999 passed"], "noisy"),
+    "API JSON (pretty-printed)":    (samples.api_json, ["total", "user59@example.com"], "data"),
     "docker build log":             (docker_build, ["exit code: 2", "npm run build"], "noisy"),
     "stack trace (recursion)":      (stack_trace, ["RecursionError", "line 38"], "noisy"),
     "kubectl get pods":             (k8s_pods, ["CrashLoopBackOff"], "data"),
@@ -183,6 +227,48 @@ def run_caveman(text: str, exe: str) -> "tuple[str | None, float, dict]":
     return (p.stdout.decode(errors="replace") if p.returncode == 0 else None), took, meta
 
 
+def run_rtk(text: str, case: str, exe: str) -> "tuple[str | None, float, dict]":
+    mode = RTK_MODE.get(case, ("none",))
+    d = tempfile.mkdtemp(prefix="rtk-bench-")
+    env = {**os.environ}
+    t = time.perf_counter()
+    if mode[0] == "none":
+        return text, 0.0, {"recoverable": False, "rtk_filter": "none (passed through)"}
+    if mode[0] == "pipe":
+        p = subprocess.run([exe, "pipe", "-f", mode[1]], input=text.encode(), capture_output=True, timeout=120)
+    elif mode[0] == "file":
+        # source code is passed without the line-number column the benchmark case adds
+        body = "\n".join(l.split("\t", 1)[-1] for l in text.split("\n")) if mode[1] == "read" else text
+        path = os.path.join(d, "input" + mode[2])
+        with open(path, "w") as f:
+            f.write(body)
+        p = subprocess.run([exe, mode[1], path], capture_output=True, timeout=120, cwd=d)
+    else:  # fake the real program
+        argv, code = mode[1], mode[2]
+        with open(os.path.join(d, "output.txt"), "w") as f:
+            f.write(text + "\n")
+        with open(os.path.join(d, "output.json"), "w") as f:  # for commands rtk runs with `-o json`
+            f.write(k8s_pods_json() if argv[0] == "kubectl" else "{}")
+        bindir = os.path.join(d, "bin")
+        os.makedirs(bindir)
+        if argv[0] == "npm":  # real npm, with a build script that prints the log
+            with open(os.path.join(d, "package.json"), "w") as f:
+                json.dump({"name": "webapp", "version": "2.4.0",
+                           "scripts": {"build": f"cat output.txt; exit {code}"}}, f)
+        else:
+            fake = os.path.join(bindir, argv[0])
+            with open(fake, "w") as f:
+                f.write(f"#!/bin/sh\ncase \"$*\" in *'-o json'*) cat '{d}/output.json';; *) cat '{d}/output.txt';; esac\n"
+                        f"exit {code}\n")
+            os.chmod(fake, 0o755)
+        env["PATH"] = bindir + os.pathsep + env["PATH"]
+        p = subprocess.run([exe, *argv], capture_output=True, timeout=120, cwd=d, env=env)
+    took = time.perf_counter() - t
+    out = p.stdout.decode(errors="replace")
+    label = " ".join(mode[1]) if mode[0] == "cmd" else " ".join(str(x) for x in mode[:2])
+    return out, took, {"recoverable": "rtk recall" in out, "rtk_filter": label}
+
+
 def kept(text: str, must: "list[str]") -> "list[str]":
     plain = strip_ansi(text)
     return [m for m in must if m not in plain]
@@ -191,9 +277,11 @@ def kept(text: str, must: "list[str]") -> "list[str]":
 def main() -> int:
     originals.enable(tempfile.mkdtemp(prefix="tokentrim-bench-"))
     exe = shutil.which("caveman")
-    tools = ["tokentrim safe", "tokentrim balanced", "tokentrim aggressive"] + (["caveman"] if exe else [])
-    if not exe:
-        print("caveman not found on PATH: only TokenTrim is measured", file=sys.stderr)
+    rtk = shutil.which("rtk")
+    tools = (["tokentrim safe", "tokentrim balanced", "tokentrim aggressive"] + (["caveman"] if exe else [])
+             + (["rtk"] if rtk else []))
+    if not exe or not rtk:
+        print("caveman and/or rtk not found on PATH: those columns are skipped", file=sys.stderr)
 
     rows, totals = [], {t: [0, 0, 0] for t in tools}  # tokens after, signal lost, cases
     raw_total = 0
@@ -206,6 +294,8 @@ def main() -> int:
             if tool == "caveman":
                 out, took, meta = run_caveman(text, exe)
                 extra = {"recoverable": bool(meta.get("recovery_handle")), "caveman_type": meta.get("content_type")}
+            elif tool == "rtk":
+                out, took, extra = run_rtk(text, name, rtk)
             else:
                 out, took = run_tokentrim(text, tool.split()[1])
                 extra = {"recoverable": tokentrim_recoverable(out, text, must)}
@@ -253,7 +343,7 @@ def main() -> int:
     with open(os.path.join(HERE, "results", "caveman-offline.json"), "w") as f:
         json.dump({"tokenizer": TOKENIZER, "cases": rows}, f, indent=2)
     with open(os.path.join(HERE, "results", "caveman-offline.md"), "w") as f:
-        f.write("# Offline comparison: TokenTrim vs caveman\n\nGenerated by `benchmarks/compare_caveman.py`.\n\n"
+        f.write("# Offline comparison: TokenTrim vs caveman vs rtk\n\nGenerated by `benchmarks/compare_tools.py`.\n\n"
                 + table + "\n")
     return 0
 

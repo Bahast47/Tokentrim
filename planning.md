@@ -48,3 +48,4 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | Long-task A/B (18 runs, all passed): TokenTrim −4%, caveman +50%. Agent kept outputs small itself (tail/grep), TokenTrim trimmed ~0–4% per request → differences are noise | Bahast47 | Next: measure where outputs are big (other agents/models, no output limits) |
 | 51 | Shorten repeated paths: long path/URL/package prefixes → `§1/` aliases + legend (lossless; pytest log 89% → 93%, grep 15%, Java trace 19%) | Bahast47 | |
 | 51 | Real-agent alias check: 8 runs, agent saw 16 aliased results, wrote 0 aliases into tool calls or its reply, listed all 30 full paths, all passed | Bahast47 | |
+| 51 | rtk added to offline benchmark (real commands via fake programs): rtk 64% with 3 important lines lost (crash-looping pod, 59 of 60 users, final npm line); TokenTrim balanced 66%, nothing lost for good; caveman 17% | Bahast47 | |
