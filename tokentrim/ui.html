@@ -327,7 +327,7 @@ function showExample(i) {
 function getSettings() {
   const s = {};
   for (const f of meta.features) s[f.key] = $(`#f_${f.key}`).checked;
-  s.max_tool_tokens = s.max_tool_tokens ? Number($("#cap").value) || 12000 : null;
+  s.max_tool_tokens = s.max_tool_tokens ? Number($("#cap").value) || 6000 : null;
   s.keep_recent_messages = Number($("#keepRecent").value) || 8;
   s.old_tool_tokens = Number($("#oldTokens").value) || 800;
   s.max_image_px = Number($("#imgPx").value) || 1024;
@@ -338,7 +338,7 @@ function getSettings() {
 function applySettings(s) {
   for (const f of meta.features) $(`#f_${f.key}`).checked = !!s[f.key];
   if (s.max_tool_tokens) $("#cap").value = s.max_tool_tokens;
-  else if (!$("#cap").value) $("#cap").value = 12000;
+  else if (!$("#cap").value) $("#cap").value = 6000;
   $("#keepRecent").value = s.keep_recent_messages || 8;
   $("#oldTokens").value = s.old_tool_tokens || 800;
   $("#imgPx").value = s.max_image_px || 1024;

@@ -44,3 +44,4 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | Offline + agent A/B benchmark vs caveman (36 runs, all passed: TokenTrim −5%, caveman +82% on short tasks) | Bahast47 | Tasks too short; longer tasks next |
 | 51 | Collapse repeating multi-line blocks (stack trace 0% → 99%, lossless); never on diffs/code | Bahast47 | |
 | 51 | JSON lists as tables (lossless, balanced+): API JSON 42% → 61%. caveman's 92% drops 50 of 60 rows (recoverable) | Bahast47 | |
+| 51 | Keep originals: cut text saved, agent gets it back with `tokentrim show <id>`; balanced cap 12k → 6k, aggressive 6k → 3k (84 tests) | Bahast47 | |

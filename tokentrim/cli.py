@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -19,6 +20,14 @@ def _read(path):
         return f.read()
 
 
+def _enable_originals() -> str:
+    from . import originals
+    from .settings import HOME
+    directory = os.path.join(HOME, "originals")
+    originals.enable(directory)
+    return directory
+
+
 def _cfg(args) -> Config:
     return Config.from_level(args.level, max_tool_tokens=getattr(args, "max_tokens", None))
 
@@ -29,6 +38,7 @@ def _report(before: int, after: int) -> None:
 
 
 def cmd_trim(args) -> int:
+    _enable_originals()
     text = _read(args.file)
     out = trim_text(text, _cfg(args))
     sys.stdout.write(out + ("\n" if out and not out.endswith("\n") else ""))
@@ -42,6 +52,7 @@ def cmd_run(args) -> int:
         sys.stderr.write("usage: tokentrim run -- <command> [args...]\n")
         return 2
     cmd = args.command[1:] if args.command[0] == "--" else args.command
+    _enable_originals()
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = proc.stdout.decode("utf-8", errors="replace")
     out = trim_text(text, _cfg(args))
@@ -83,10 +94,30 @@ def cmd_proxy(args) -> int:
     except ValueError as e:
         sys.stderr.write(f"tokentrim: {e}\n")
         return 2
+    from . import originals
+    removed = originals.prune(_enable_originals())
+    if removed:
+        sys.stderr.write(f"[tokentrim] removed {removed} saved originals older than 14 days\n")
     hint = client_hint(args.upstream, args.port)
     if hint:
         sys.stderr.write(f"[tokentrim] point your agent at the proxy: {hint}\n")
     serve(upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache)
+    return 0
+
+
+def cmd_show(args) -> int:
+    from . import originals
+    from .settings import HOME
+    text = originals.load(args.id, os.path.join(HOME, "originals"))
+    if text is None:
+        sys.stderr.write(f"tokentrim: no saved output with id {args.id!r} (originals are kept for 14 days)\n")
+        return 1
+    try:
+        out = originals.render(args.id, text, args.lines, args.grep, args.context)
+    except (ValueError, re.error) as e:
+        sys.stderr.write(f"tokentrim: {e}\n")
+        return 2
+    sys.stdout.write(out + "\n")
     return 0
 
 
@@ -159,6 +190,13 @@ def main(argv=None) -> int:
                     help="local response cache for benchmarks/tests: identical requests are answered from DIR")
     common(sp, default_level=None)
     sp.set_defaults(func=cmd_proxy)
+
+    sp = sub.add_parser("show", help="print a full tool output that TokenTrim shortened (ID from the note)")
+    sp.add_argument("id")
+    sp.add_argument("--lines", metavar="A-B", help="only these lines, e.g. 120-200")
+    sp.add_argument("--grep", metavar="PATTERN", help="only lines matching this regex (case-insensitive)")
+    sp.add_argument("-C", "--context", type=int, default=0, help="lines of context around --grep matches")
+    sp.set_defaults(func=cmd_show)
 
     sp = sub.add_parser("ui", help="open the settings & savings overview in your browser")
     sp.add_argument("--port", type=int, default=8790)

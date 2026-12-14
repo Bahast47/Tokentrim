@@ -16,14 +16,15 @@ No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token count
 
 | level | what it does | info loss |
 |---|---|---|
-| `safe` | strip ANSI/progress redraws, trailing whitespace, extra blank lines; minify JSON; collapse identical repeated lines; dedupe identical tool outputs | none (semantically lossless) |
-| `balanced` (default) | safe + cap any single tool output at 12k tokens, keeping the head, the tail and every error/warning line, with a note telling the model how to get the rest | only in huge outputs |
-| `aggressive` | balanced + 6k cap, collapse runs of lines that differ only by numbers, shrink tool outputs older than the last 8 messages to 800 tokens, shrink screenshots, remove short AI progress messages next to tool calls | moderate |
+| `safe` | strip ANSI/progress redraws, trailing whitespace, extra blank lines; minify JSON; collapse identical repeated lines and repeating blocks; dedupe identical tool outputs | none (semantically lossless) |
+| `balanced` (default) | safe + JSON lists as tables, diffs for re-reads, cap any single tool output at 6k tokens (keeping the head, the tail and every error/warning line) | only in long outputs, and the original can be fetched with `tokentrim show` |
+| `aggressive` | balanced + 3k cap, collapse runs of lines that differ only by numbers (never in diffs or code), shrink tool outputs older than the last 8 messages to 800 tokens, shrink screenshots, remove short AI progress messages next to tool calls | moderate; cut text can be fetched with `tokentrim show` |
 
 ### Built to keep performance
 - **Deterministic.** The same message always trims the same way, so **prompt caching keeps working**. Dedupe replaces the *later* copy, never the earlier one, so cached prefixes stay valid. In aggressive mode the "old history" boundary moves in steps of 10 messages, so the cache is only invalidated occasionally.
 - **Errors survive truncation.** Lines matching error/exception/fail/warn/traceback/... in the middle of a truncated output are kept.
 - **The model knows what was cut.** Truncation markers say how much was omitted and suggest re-running a narrower command.
+- **Nothing is lost for good.** When a lossy step cuts an output, the full original is saved in `~/.tokentrim/originals/` (kept 14 days) and one line is added: `[tokentrim: full output saved (812 lines). Get it back with: tokentrim show 3f9a1c0d2b7e ...]`. The agent runs that with its normal shell tool, so it works with any agent. `tokentrim show ID --lines 120-200` or `--grep PATTERN -C 2` return only a part. Output of `tokentrim show` is never trimmed again. The `tokentrim` command must be on the PATH where the agent runs (with Docker: mount `~/.tokentrim` and install tokentrim on the host).
 - **Data stays intact by default.** Number-only variations (CSV rows, line-numbered files) are only collapsed in `aggressive`.
 
 ## Usage

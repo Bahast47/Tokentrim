@@ -444,7 +444,7 @@ HELP = {
 def _run_example(key: str, ex: dict) -> dict:
     opts = {**Config().to_dict(), **_ALL_OFF, key: True}
     if key == "max_tool_tokens":
-        opts[key] = 12000
+        opts[key] = 6000
     opts.update(ex.get("settings", {}))
     cfg = Config(**opts)
     if "conversation" in ex:

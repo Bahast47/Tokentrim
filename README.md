@@ -20,6 +20,7 @@ of input tokens **with the same task success rate**, and to measure that claim r
 - **Diff instead of re-read:** when the agent re-reads a file after a small edit, only the changed lines are sent.
 - **Screenshot shrinking:** large images are scaled down. Image cost depends on pixels, not on file size.
 - **Real numbers:** the proxy reads the token usage the API reports (input, cache reads/writes, output) and shows the real cost and cache-hit rate.
+- **Nothing lost for good:** when TokenTrim cuts an output, the original is saved and the agent can get it back with `tokentrim show <id>` (any agent, any LLM).
 - **Three levels:** `safe` (lossless), `balanced` (caps huge outputs but keeps head, tail and error lines) and `aggressive`.
 - **Dashboard** shows tokens and money saved per user, session and day.
 - **Quality guard** is an evaluation harness that replays real agent tasks with and without TokenTrim and compares the results.

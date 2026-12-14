@@ -201,7 +201,7 @@ class RequestTrimming(unittest.TestCase):
         res = trim_request(body, Config.from_level("aggressive", diff_similar_tool_results=False))
         sizes = [estimate_tokens(m["content"][0]["content"]) for m in res.body["messages"][2::2]]
         self.assertLess(sizes[0], 1000)          # old -> shrunk
-        self.assertGreater(sizes[-1], 4000)      # recent -> only capped at max_tool_tokens
+        self.assertGreater(sizes[-1], 2000)      # recent -> only capped at max_tool_tokens
         self.assertGreater(res.percent, 50)
 
     def test_safe_never_truncates(self):

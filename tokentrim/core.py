@@ -11,6 +11,8 @@ import math
 import re
 from dataclasses import dataclass, fields
 
+from . import originals
+
 try:  # optional: exact counts when tiktoken is installed
     import tiktoken  # type: ignore
 
@@ -41,6 +43,7 @@ class Config:
     dedupe_tool_results: bool = True
     diff_similar_tool_results: bool = False  # near-identical re-reads/re-runs -> unified diff
     json_tables: bool = False              # lists of objects -> column names once + one row per object
+    keep_originals: bool = True            # save what lossy steps cut, so the agent can get it back
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
     narration_max_chars: int = 400
@@ -64,9 +67,9 @@ class Config:
             raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         opts: dict = {"level": level}
         if level == "balanced":
-            opts.update(max_tool_tokens=12000, diff_similar_tool_results=True, json_tables=True)
+            opts.update(max_tool_tokens=6000, diff_similar_tool_results=True, json_tables=True)
         elif level == "aggressive":
-            opts.update(near_duplicates=True, max_tool_tokens=6000, shrink_old_tool_results=True, json_tables=True,
+            opts.update(near_duplicates=True, max_tool_tokens=3000, shrink_old_tool_results=True, json_tables=True,
                         diff_similar_tool_results=True, shrink_images=True, remove_narration=True)
         opts.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**opts)
@@ -414,7 +417,13 @@ def truncate_middle(text: str, max_tokens: int) -> str:
 # pipeline
 # --------------------------------------------------------------------------- #
 def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" = None) -> str:
-    """Run the full pipeline on one piece of text (typically a tool output)."""
+    """Run the full pipeline on one piece of text (typically a tool output).
+
+    If a lossy step removed something and saving originals is on (proxy / CLI), the text
+    before the lossy steps is saved and a note tells the agent how to get it back.
+    """
+    if text.startswith(originals.HEADER):  # output of `tokentrim show`: the agent asked for it in full
+        return text
     cfg = cfg or Config.from_level("balanced")
     if cfg.strip_ansi:
         text = strip_ansi(text)
@@ -424,9 +433,16 @@ def trim_text(text: str, cfg: "Config | None" = None, max_tokens: "int | None" =
         text = json_tables(text, cfg.json_min_chars)
     if cfg.minify_json:
         text = minify_json(text, cfg.json_min_chars)
-    if cfg.collapse_repeats or cfg.near_duplicates:
-        text = collapse_repeats(text, cfg.min_run, cfg.near_duplicates, exact=cfg.collapse_repeats)
+    if cfg.collapse_repeats:
+        text = collapse_repeats(text, cfg.min_run)
+    lossless = text
+    if cfg.near_duplicates:
+        text = collapse_repeats(text, cfg.min_run, near=True, exact=False)
     limit = max_tokens if max_tokens is not None else cfg.max_tool_tokens
     if limit:
         text = truncate_middle(text, limit)
+    if text != lossless and cfg.keep_originals:
+        oid = originals.save(lossless)
+        if oid:
+            text += "\n" + originals.note(oid, lossless.count("\n") + 1)
     return text

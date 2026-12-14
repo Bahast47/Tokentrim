@@ -27,7 +27,9 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from tokentrim import samples  # noqa: E402
+import tempfile  # noqa: E402
+
+from tokentrim import originals, samples  # noqa: E402
 from tokentrim.core import Config, estimate_tokens, strip_ansi, trim_text  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -135,6 +137,13 @@ def run_tokentrim(text: str, level: str) -> "tuple[str, float]":
     return out, time.perf_counter() - t
 
 
+def tokentrim_recoverable(out: str, original: str, must: "list[str]") -> bool:
+    """True if every lost line is in the original saved for `tokentrim show`."""
+    m = re.search(r"tokentrim show ([0-9a-f]{12})", out)
+    saved = originals.load(m.group(1)) if m else None
+    return saved is not None and all(x in strip_ansi(saved) for x in must)
+
+
 def run_caveman(text: str, exe: str) -> "tuple[str | None, float, dict]":
     env = {**os.environ, "DO_NOT_TRACK": "1"}
     t = time.perf_counter()
@@ -156,6 +165,7 @@ def kept(text: str, must: "list[str]") -> "list[str]":
 
 
 def main() -> int:
+    originals.enable(tempfile.mkdtemp(prefix="tokentrim-bench-"))
     exe = shutil.which("caveman")
     tools = ["tokentrim safe", "tokentrim balanced", "tokentrim aggressive"] + (["caveman"] if exe else [])
     if not exe:
@@ -174,7 +184,7 @@ def main() -> int:
                 extra = {"recoverable": bool(meta.get("recovery_handle")), "caveman_type": meta.get("content_type")}
             else:
                 out, took = run_tokentrim(text, tool.split()[1])
-                extra = {"recoverable": False}
+                extra = {"recoverable": tokentrim_recoverable(out, text, must)}
             if out is None:
                 row["results"][tool] = {"error": True}
                 continue
@@ -189,7 +199,8 @@ def main() -> int:
 
     # ---- table ----
     head = "| Case | Tokens before | " + " | ".join(tools) + " |"
-    lines = [f"Tokenizer: {TOKENIZER}. Cells: tokens after (% saved). ⚠ = an important line was lost.", "",
+    lines = [f"Tokenizer: {TOKENIZER}. Cells: tokens after (% saved). ⚠ = an important line is gone; "
+             "↩ = hidden from the model but the agent can fetch it back (tokentrim show / caveman retrieve).", "",
              head, "|" + "---|" * (len(tools) + 2)]
     for r in rows:
         cells = []
@@ -198,13 +209,18 @@ def main() -> int:
             if res.get("error"):
                 cells.append("error")
                 continue
-            flag = " ⚠ lost: " + ", ".join(f"`{x}`" for x in res["lost"]) if res["lost"] else ""
+            sign = "↩ hidden, recoverable:" if res["recoverable"] else "⚠ lost:"
+            flag = f" {sign} " + ", ".join(f"`{x}`" for x in res["lost"]) if res["lost"] else ""
             cells.append(f"{res['after']:,} ({res['saved_pct']:.0f}%){flag}")
         lines.append(f"| {r['case']} | {r['before']:,} | " + " | ".join(cells) + " |")
     tot = []
     for tool in tools:
-        after, lost, _ = totals[tool]
-        tot.append(f"**{after:,} ({100 * (raw_total - after) / raw_total:.0f}%)**, {lost} lost")
+        after = totals[tool][0]
+        lost = sum(len(r["results"][tool].get("lost", [])) > 0 and not r["results"][tool].get("recoverable")
+                   for r in rows)
+        hidden = sum(len(r["results"][tool].get("lost", [])) > 0 and r["results"][tool].get("recoverable")
+                     for r in rows)
+        tot.append(f"**{after:,} ({100 * (raw_total - after) / raw_total:.0f}%)**, {lost} lost, {hidden} recoverable")
     lines.append(f"| **Total** | **{raw_total:,}** | " + " | ".join(tot) + " |")
     table = "\n".join(lines)
     print(table)
