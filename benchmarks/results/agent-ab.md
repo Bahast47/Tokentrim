@@ -21,37 +21,37 @@ Alias check (TokenTrim runs): 10 tool results shown with §N aliases, 0 tool cal
 
 ## Long tasks (many turns, big outputs)
 
-Model: claude-sonnet-5-5. 20 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
+Model: claude-haiku-5-5, claude-sonnet-5-5. 24 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
 
 | Setup | Passed | Avg cost / run | Total cost | Avg input tokens (all) | of which cache write | Avg output | Avg turns | Avg time |
 |---|---|---|---|---|---|---|---|---|
-| direct | 6/6 | $0.059 | $0.35 | 81,828 | 9,009 | 1,573 | 6.0 | 15s |
-| tokentrim | 8/8 | $0.053 (-11%) | $0.42 | 82,975 | 7,913 | 1,348 | 5.8 | 15s |
-| caveman | 6/6 | $0.088 (+50%) | $0.53 | 113,569 | 16,068 | 1,433 | 6.0 | 17s |
+| direct | 8/8 | $0.046 | $0.37 | 96,822 | 10,931 | 2,101 | 6.9 | 16s |
+| tokentrim | 10/10 | $0.043 (-6%) | $0.43 | 90,541 | 9,092 | 1,751 | 6.3 | 16s |
+| caveman | 6/6 | $0.088 (+92%) | $0.53 | 113,569 | 16,068 | 1,433 | 6.0 | 17s |
 
 Per task: average cost (passed runs / all runs)
 
 | Task | direct | tokentrim | caveman |
 |---|---|---|---|
-| long-five-bugs | $0.046 (2/2) | $0.041 (4/4) | $0.078 (2/2) |
+| long-five-bugs | $0.026 (4/4) | $0.029 (6/6) | $0.078 (2/2) |
 | long-ops-incident | $0.061 (2/2) | $0.046 (2/2) | $0.082 (2/2) |
 | long-add-field | $0.070 (2/2) | $0.083 (2/2) | $0.105 (2/2) |
 
 ## Short tasks (3-5 turns)
 
-Model: claude-sonnet-5-5. 38 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
+Model: claude-haiku-5-5, claude-sonnet-5-5. 42 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
 
 | Setup | Passed | Avg cost / run | Total cost | Avg input tokens (all) | of which cache write | Avg output | Avg turns | Avg time |
 |---|---|---|---|---|---|---|---|---|
-| direct | 12/12 | $0.036 | $0.43 | 46,668 | 6,745 | 461 | 3.6 | 7s |
-| tokentrim | 14/14 | $0.036 (+1%) | $0.50 | 49,943 | 6,530 | 540 | 3.9 | 9s |
-| caveman | 12/12 | $0.065 (+82%) | $0.78 | 69,314 | 13,346 | 561 | 4.0 | 10s |
+| direct | 14/14 | $0.031 | $0.44 | 51,561 | 7,806 | 655 | 3.9 | 7s |
+| tokentrim | 16/16 | $0.032 (+2%) | $0.51 | 52,511 | 7,392 | 713 | 4.2 | 9s |
+| caveman | 12/12 | $0.065 (+107%) | $0.78 | 69,314 | 13,346 | 561 | 4.0 | 10s |
 
 Per task: average cost (passed runs / all runs)
 
 | Task | direct | tokentrim | caveman |
 |---|---|---|---|
-| fix-bug-big-test-suite | $0.034 (2/2) | $0.040 (4/4) | $0.073 (2/2) |
+| fix-bug-big-test-suite | $0.019 (4/4) | $0.028 (6/6) | $0.073 (2/2) |
 | fix-build-error | $0.059 (2/2) | $0.045 (2/2) | $0.061 (2/2) |
 | json-question | $0.036 (2/2) | $0.038 (2/2) | $0.065 (2/2) |
 | log-root-cause | $0.028 (2/2) | $0.030 (2/2) | $0.062 (2/2) |
