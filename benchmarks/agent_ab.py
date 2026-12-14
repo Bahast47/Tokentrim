@@ -37,7 +37,8 @@ from agent_tasks import EXTRA_TASKS, TASKS  # noqa: E402
 
 from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, estimate_tokens, trim_text  # noqa: E402
 
-SETUPS = ["direct", "tokentrim", "caveman", "direct-plain", "tokentrim-plain"]
+SETUPS = ["direct", "tokentrim", "caveman", "direct-plain", "tokentrim-plain", "tokentrim-mcp"]
+# "tokentrim-mcp": no proxy; the MCP server is wrapped with `tokentrim mcp --` instead
 
 # "-plain": a simple agent. Claude Code's own system prompt (which tells the model to keep tool output
 # short) is replaced by a neutral one, and its limit on command output is raised, so long outputs reach
@@ -67,16 +68,20 @@ def claude_cmd(setup: str, prompt: str, model: str, mcp_root: "str | None" = Non
     if setup.startswith(("direct", "tokentrim")):
         cmd += ISOLATED
     if mcp_root:  # MCP task: information only through the bench MCP tools, no shell to filter with
-        cmd += ["--mcp-config", json.dumps({"mcpServers": {"bench": {
-                    "command": sys.executable, "args": [MCP_SERVER, mcp_root]}}}),
+        server = ({"command": sys.executable, "args": ["-m", "tokentrim", "mcp", "-l", "balanced", "--",
+                                                       sys.executable, MCP_SERVER, mcp_root],
+                   "env": {"PYTHONPATH": ROOT, "TOKENTRIM_HOME": TOKENTRIM_HOME}}
+                  if setup == "tokentrim-mcp" else {"command": sys.executable, "args": [MCP_SERVER, mcp_root]})
+        cmd += ["--mcp-config", json.dumps({"mcpServers": {"bench": server}}),
                 "--disallowedTools", "Bash"]
         env["MAX_MCP_OUTPUT_TOKENS"] = "100000"  # like an agent without an output limit
     if setup.endswith("-plain"):
         cmd += ["--system-prompt", PLAIN_PROMPT]
         env["BASH_MAX_OUTPUT_LENGTH"] = PLAIN_MAX_OUTPUT
-    if setup.startswith("tokentrim"):
+    if setup.startswith("tokentrim") and setup != "tokentrim-mcp":
         env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{TOKENTRIM_PORT}"
         env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
+    if setup.startswith("tokentrim"):
         env["TOKENTRIM_HOME"] = TOKENTRIM_HOME  # so the agent's `tokentrim show` finds the saved originals
     return cmd, env
 

@@ -371,10 +371,12 @@ def _remove_narration(body: dict, max_chars: int) -> int:
 
 
 REPLY_STYLE_TEXT = {
-    "terse": ("Reply style: answer first. No preamble, no recap, no filler or pleasantries. Short sentences; "
-              "drop words that add no meaning, but never drop not/never/only/no or any number. Keep code, "
-              "commands, paths and error text exact. Do not narrate between tool calls. Use full sentences "
-              "for warnings, irreversible actions, or when the user seems confused."),
+    "terse": ("Reply style: telegraphic. Fewest words that stay correct: answer first, then only needed details. "
+              "Drop articles, hedging, filler, headings, preamble, recap; no alternatives or tips unless asked. "
+              "Short fragments and terse lists, not paragraphs. Code blocks: only the lines that matter. Never "
+              "drop not/never/only/no or any number; keep code, commands, paths and error text exact. No "
+              "narration between tool calls. Full sentences only for warnings, irreversible actions, or a "
+              "confused user."),
 }
 
 

@@ -122,6 +122,21 @@ def cmd_show(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    from .mcpwrap import Wrapper
+    from .settings import LiveConfig
+    command = args.command[1:] if args.command and args.command[0] == "--" else args.command
+    if not command:
+        sys.stderr.write("usage: tokentrim mcp [-l LEVEL] -- <mcp server command> [args...]\n")
+        return 2
+    _enable_originals()
+    if args.level is None and args.max_tokens is None:
+        cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
+    else:
+        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
+    return Wrapper(command, cfg).run()
+
+
 def cmd_ui(args) -> int:
     from .ui import serve
     serve(args.port, args.host, open_browser=not args.no_browser)
@@ -193,6 +208,11 @@ def main(argv=None) -> int:
                     help="local response cache for benchmarks/tests: identical requests are answered from DIR")
     common(sp, default_level=None)
     sp.set_defaults(func=cmd_proxy)
+
+    sp = sub.add_parser("mcp", help="wrap an MCP server and trim its tool results (tokentrim mcp -- <server cmd>)")
+    sp.add_argument("command", nargs=argparse.REMAINDER)
+    common(sp, default_level=None)
+    sp.set_defaults(func=cmd_mcp)
 
     sp = sub.add_parser("show", help="print a full tool output that TokenTrim shortened (ID from the note)")
     sp.add_argument("id")

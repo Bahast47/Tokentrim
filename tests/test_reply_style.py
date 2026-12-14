@@ -57,7 +57,7 @@ class ReplyStyle(unittest.TestCase):
         self.assertIsNone(api_kind("/v1/models"))
 
     def test_short(self):
-        self.assertLess(len(TEXT) / 3.6, 110)   # about 80 tokens, vs ~1,160 for caveman's rules
+        self.assertLess(len(TEXT) / 3.6, 150)   # ~100-135 tokens, vs ~1,160 for caveman's rules
 
     def test_unknown_style_ignored(self):
         self.assertFalse(apply_reply_style({"system": "S"}, "shouty"))
