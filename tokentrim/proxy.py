@@ -27,7 +27,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import Config
-from .messages import trim_request
+from .messages import api_kind, trim_request
 from . import settings
 from .settings import LiveConfig
 from .usage import UsageTracker
@@ -153,7 +153,7 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             res = None
             if body and match and not self.headers.get("Content-Encoding"):
                 try:
-                    res = trim_request(json.loads(body), current())
+                    res = trim_request(json.loads(body), current(), api_kind(path_only))
                     body = json.dumps(res.body, ensure_ascii=False).encode("utf-8")
                 except Exception as e:  # never break the agent: fall back to original body
                     res = None

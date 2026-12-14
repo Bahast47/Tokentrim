@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from dataclasses import replace
 
 from .core import Config
 
@@ -31,10 +32,11 @@ def save(cfg: Config) -> None:
 class LiveConfig:
     """Returns the saved config, reloading it when the file changes (used by the proxy)."""
 
-    def __init__(self, fallback: Config):
-        self.fallback = fallback
+    def __init__(self, fallback: Config, **overrides):
+        self.overrides = overrides  # e.g. reply_style from the command line, applied on top of saved settings
+        self.fallback = replace(fallback, **overrides) if overrides else fallback
         self._mtime = None
-        self._cfg = fallback
+        self._cfg = self.fallback
         self._lock = threading.Lock()
 
     def get(self) -> Config:
@@ -44,7 +46,8 @@ class LiveConfig:
             return self.fallback
         with self._lock:
             if mtime != self._mtime:
-                self._cfg = load_saved() or self.fallback
+                saved = load_saved()
+                self._cfg = replace(saved, **self.overrides) if saved and self.overrides else (saved or self.fallback)
                 self._mtime = mtime
             return self._cfg
 

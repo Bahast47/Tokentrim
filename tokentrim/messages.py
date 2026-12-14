@@ -370,7 +370,70 @@ def _remove_narration(body: dict, max_chars: int) -> int:
     return removed
 
 
-def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
+REPLY_STYLE_TEXT = {
+    "terse": ("Reply style: answer first. No preamble, no recap, no filler or pleasantries. Short sentences; "
+              "drop words that add no meaning, but never drop not/never/only/no or any number. Keep code, "
+              "commands, paths and error text exact. Do not narrate between tool calls. Use full sentences "
+              "for warnings, irreversible actions, or when the user seems confused."),
+}
+
+
+def api_kind(path: str) -> "str | None":
+    """Which request format a proxy path uses."""
+    if path.rstrip("/").endswith("/messages") or path.endswith("/messages/count_tokens") or "rawPredict" in path:
+        return "anthropic"
+    if "chat/completions" in path or path.rstrip("/").endswith("/api/chat"):
+        return "openai-chat"
+    if path.rstrip("/").endswith("/responses"):
+        return "openai-responses"
+    if ":generateContent" in path or ":streamGenerateContent" in path or ":countTokens" in path:
+        return "gemini"
+    return None
+
+
+def apply_reply_style(body: dict, style: str, api: "str | None" = None) -> bool:
+    """Append the reply-style instruction to the system prompt (all supported API formats).
+
+    Always the same text at the end, so the cached prompt prefix stays valid. Returns True if added.
+    api comes from the request path (see api_kind); without it the format is guessed from the body.
+    """
+    text = REPLY_STYLE_TEXT.get(style)
+    if not text:
+        return False
+    if api is None:
+        api = ("gemini" if "contents" in body else
+               "openai-responses" if "input" in body and "messages" not in body else
+               "anthropic" if "system" in body else
+               "openai-chat" if isinstance(body.get("messages"), list) else None)
+    if api == "gemini":
+        key = "systemInstruction" if "systemInstruction" in body or "system_instruction" not in body \
+            else "system_instruction"
+        si = body.get(key) if isinstance(body.get(key), dict) else {"parts": []}
+        si.setdefault("parts", []).append({"text": text})
+        body[key] = si
+    elif api == "openai-responses":
+        body["instructions"] = (body.get("instructions") + "\n\n" + text) if body.get("instructions") else text
+    elif api == "anthropic":
+        sys_ = body.get("system")
+        if isinstance(sys_, list):
+            sys_.append({"type": "text", "text": text})
+        else:
+            body["system"] = (sys_ + "\n\n" + text) if sys_ else text
+    elif api == "openai-chat" and isinstance(body.get("messages"), list):   # OpenAI Chat, Ollama
+        msgs = body["messages"]
+        first = msgs[0] if msgs and isinstance(msgs[0], dict) else None
+        if first and first.get("role") in ("system", "developer") and isinstance(first.get("content"), str):
+            first["content"] = first["content"] + "\n\n" + text
+        elif first and first.get("role") in ("system", "developer") and isinstance(first.get("content"), list):
+            first["content"].append({"type": "text", "text": text})
+        else:
+            msgs.insert(0, {"role": "system", "content": text})
+    else:
+        return False
+    return True
+
+
+def trim_request(body: dict, cfg: "Config | None" = None, api: "str | None" = None) -> TrimResult:
     cfg = cfg or Config.from_level("balanced")
     body = copy.deepcopy(body)
     before = count_request_tokens(body)
@@ -414,5 +477,7 @@ def trim_request(body: dict, cfg: "Config | None" = None) -> TrimResult:
         images = _shrink_images([body.get("messages"), body.get("input"), body.get("contents")], cfg.max_image_px)
 
     narration = _remove_narration(body, cfg.narration_max_chars) if cfg.remove_narration else 0
+    if cfg.reply_style != "off":
+        apply_reply_style(body, cfg.reply_style, api)
 
     return TrimResult(body, before, count_request_tokens(body), st.trimmed, st.dupes, st.diffs, images, narration)

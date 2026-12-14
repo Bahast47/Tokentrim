@@ -84,10 +84,11 @@ def cmd_count(args) -> int:
 def cmd_proxy(args) -> int:
     from .proxy import serve
     from .settings import LiveConfig
+    extra = {"reply_style": args.reply_style} if args.reply_style else {}
     if args.level is None and args.max_tokens is None:
-        cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
+        cfg = LiveConfig(Config.from_level("balanced"), **extra)  # follows settings saved in `tokentrim ui`
     else:
-        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
+        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens, **extra)
     from .providers import client_hint, resolve_upstream
     try:
         upstream = resolve_upstream(args.upstream)
@@ -186,6 +187,8 @@ def main(argv=None) -> int:
     sp.add_argument("--port", type=int, default=8770)
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("-v", "--verbose", action="store_true")
+    sp.add_argument("--reply-style", choices=["off", "terse"],
+                    help="terse: ask the model for short answers (a short instruction added to the system prompt)")
     sp.add_argument("--cache", metavar="DIR",
                     help="local response cache for benchmarks/tests: identical requests are answered from DIR")
     common(sp, default_level=None)

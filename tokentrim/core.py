@@ -22,6 +22,7 @@ except Exception:  # pragma: no cover - depends on environment
     _ENC = None
 
 LEVELS = ("safe", "balanced", "aggressive")
+REPLY_STYLES = ("off", "terse")
 
 
 def estimate_tokens(text: str) -> int:
@@ -51,6 +52,7 @@ class Config:
     collapse_passing_tests: bool = False   # 20+ passing-test lines -> a count (original saved)
     fold_templates: bool = False           # 8+ look-alike lines (only numbers/ids differ) -> first + last (original saved)
     keep_originals: bool = True            # save what lossy steps cut, so the agent can get it back
+    reply_style: str = "off"               # "off" | "terse": short instruction appended to the system prompt
     # lossy
     remove_narration: bool = False         # drop short "Let me check..." texts next to tool calls
     narration_max_chars: int = 400
@@ -104,6 +106,8 @@ class Config:
                 base[f.name] = None if value in (None, "", False, 0) else max(int(value), 50)
             elif f.name == "max_image_px":
                 base[f.name] = max(int(value), 64)
+            elif f.name == "reply_style":
+                base[f.name] = value if value in REPLY_STYLES else "off"
             elif isinstance(default, bool):
                 base[f.name] = bool(value)
             elif isinstance(default, int):
