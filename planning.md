@@ -45,3 +45,4 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | Collapse repeating multi-line blocks (stack trace 0% → 99%, lossless); never on diffs/code | Bahast47 | |
 | 51 | JSON lists as tables (lossless, balanced+): API JSON 42% → 61%. caveman's 92% drops 50 of 60 rows (recoverable) | Bahast47 | |
 | 51 | Keep originals: cut text saved, agent gets it back with `tokentrim show <id>`; balanced cap 12k → 6k, aggressive 6k → 3k (84 tests) | Bahast47 | |
+| 51 | Long-task A/B (18 runs, all passed): TokenTrim −4%, caveman +50%. Agent kept outputs small itself (tail/grep), TokenTrim trimmed ~0–4% per request → differences are noise | Bahast47 | Next: measure where outputs are big (other agents/models, no output limits) |
