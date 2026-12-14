@@ -55,3 +55,6 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | "Plain" agent (Claude Code prompt replaced, output limit raised): Haiku still piped tests through tail by itself → filtering is a model habit, not only the agent's instructions | Bahast47 | Big outputs that the model cannot filter: MCP tools |
 | 51 | MCP benchmark (tools return full output, Bash off; Haiku 5.5, 20 runs, all passed): TokenTrim −23% cost, −13% input tokens, −34% cache writes; requests trimmed 25–54%. First clear real-agent saving | Bahast47 | Claude Code itself saves MCP output > ~100 KB to a file |
 | 51 | MCP benchmark, all tools (70 runs, all passed). Sonnet 5.5: TokenTrim −47%, caveman +2%. Haiku 5.5: TokenTrim −23%, caveman +15%. rtk: passes MCP results through (its own `pipeline explain`), = direct | Bahast47 | |
+| 51 | Fold look-alike lines + JSON rows (odd ones and errors stay), file reads never changed: offline balanced 79% → 95%; beats caveman on JSON (359 vs 378), grep (223 vs 278), Java (162 vs 163) | Bahast47 | |
+| 51 | Reply style `--reply-style terse` (~100-token instruction): 291 reply tokens vs caveman 328, "Answer concisely." 446; 40/40 correct | Bahast47 | |
+| 51 | MCP wrapper `tokentrim mcp -- <server>`: Sonnet MCP tasks −40%, 10/10 passed (124 tests) | Bahast47 | |

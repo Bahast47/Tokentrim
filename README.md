@@ -68,16 +68,25 @@ All numbers are measured and can be re-run: `python3 benchmarks/compare_tools.py
 | No tool | $0.095 | $0.007 | 20/20 |
 | **TokenTrim (balanced)** | **$0.050 (−47%)** | **$0.005 (−23%)** | **20/20** |
 | caveman | $0.097 (+2%) | $0.008 (+15%) | 20/20 |
+| **TokenTrim MCP wrapper** (`tokentrim mcp --`, newer rules) | **$0.057 (−40%)** | | **10/10** |
 | rtk | passes MCP results through unchanged (`rtk pipeline explain`), so same as no tool | | |
 
 **Offline, 12 typical tool outputs** (o200k tokens; "lost" = an important line is gone for good):
 
-| Tool | Saved | Lost |
-|---|---|---|
-| **TokenTrim balanced** | **79%** | **0** (1 row hidden but recoverable with `tokentrim show`) |
-| TokenTrim aggressive | 87% | 0 |
-| rtk | 64% | 3 (the crash-looping pod, 59 of 60 API rows, the final npm line) |
-| caveman (offline compressor) | 17% | 0 |
+| Tool | Saved | Lost | JSON | grep | Java trace |
+|---|---|---|---|---|---|
+| **TokenTrim balanced** | **95%** | **0** | **359** tokens | **223** | **162** |
+| caveman (offline compressor) | 17% | 0 | 378 | 278 | 163 |
+| rtk | 64% | 3 (crash-looping pod, 59 of 60 API rows, final npm line) | 93 (rows dropped) | 4,829 (unchanged) | 1,656 (unchanged) |
+
+**Reply style** (10 developer questions, Sonnet 5.5, a fact check per answer):
+
+| Setup | Correct | Reply tokens | Cost / answer |
+|---|---|---|---|
+| No instruction | 10/10 | 626 | $0.0161 |
+| "Answer concisely." | 10/10 | 446 (−29%) | $0.0144 |
+| **TokenTrim `--reply-style terse`** | **10/10** | **291 (−54%)** | **$0.0134** |
+| caveman (`/caveman`) | 10/10 | 328 (−48%) | $0.0522 |
 
 **Honest limits.** With shell commands, current models filter output themselves (`| tail`, `grep`), so in those
 sessions every tool's effect was within noise (TokenTrim about −5%; caveman +50% to +82% because of its fixed
@@ -86,8 +95,8 @@ apps that send tool output straight to an LLM. Claude Code itself saves very lar
 file, so the gain is on results below that size. 2 runs per task and model; one agent (Claude Code).
 
 ## Status
-Working prototype: trimming engine (17 rules, lossless by default; anything cut is saved and the agent gets it
+Working prototype: trimming engine (18 rules, lossless by default; anything cut is saved and the agent gets it
 back with `tokentrim show <id>`), proxy for any LLM provider (Anthropic, OpenAI, Gemini, Ollama, every
 OpenAI-compatible API) with real usage tracking, CLI, settings UI (`tokentrim ui`) with a checkbox, a live savings
-overview and examples per rule, and a benchmark suite comparing TokenTrim with caveman and rtk. 103 unit tests.
+overview and examples per rule, an MCP wrapper (`tokentrim mcp --`), an optional terse reply style, and a benchmark suite comparing TokenTrim with caveman and rtk. 124 unit tests.
 Run `python3 -m unittest discover -s tests`.

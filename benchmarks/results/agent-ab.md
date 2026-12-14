@@ -14,33 +14,34 @@ Model: claude-haiku-5-5. 30 runs. Cost and tokens as reported by Claude Code (on
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| mcp-fix-bug | $0.010 (2/2) | $0.007 (2/2) | $0.010 (2/2) | – | – |
-| mcp-five-bugs | $0.011 (2/2) | $0.009 (2/2) | $0.013 (2/2) | – | – |
-| mcp-build | $0.006 (2/2) | $0.003 (2/2) | $0.005 (2/2) | – | – |
-| mcp-ops-incident | $0.006 (2/2) | $0.005 (2/2) | $0.008 (2/2) | – | – |
-| mcp-orders | $0.002 (2/2) | $0.002 (2/2) | $0.004 (2/2) | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| mcp-fix-bug | $0.010 (2/2) | $0.007 (2/2) | $0.010 (2/2) | – | – | – |
+| mcp-five-bugs | $0.011 (2/2) | $0.009 (2/2) | $0.013 (2/2) | – | – | – |
+| mcp-build | $0.006 (2/2) | $0.003 (2/2) | $0.005 (2/2) | – | – | – |
+| mcp-ops-incident | $0.006 (2/2) | $0.005 (2/2) | $0.008 (2/2) | – | – | – |
+| mcp-orders | $0.002 (2/2) | $0.002 (2/2) | $0.004 (2/2) | – | – | – |
 
 ## MCP tools with full output (the model cannot filter): claude-sonnet-5-5
 
-Model: claude-sonnet-5-5. 30 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
+Model: claude-sonnet-5-5. 40 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices).
 
 | Setup | Passed | Avg cost / run | Total cost | Avg input tokens (all) | of which cache write | Avg output | Avg turns | Avg time |
 |---|---|---|---|---|---|---|---|---|
 | direct | 10/10 | $0.095 | $0.95 | 85,126 | 18,822 | 1,294 | 9.1 | 13s |
 | tokentrim | 10/10 | $0.050 (-47%) | $0.50 | 62,781 | 8,309 | 1,135 | 8.5 | 11s |
 | caveman | 10/10 | $0.097 (+2%) | $0.97 | 105,627 | 18,461 | 1,405 | 9.2 | 19s |
+| tokentrim-mcp | 10/10 | $0.057 (-40%) | $0.57 | 66,599 | 9,775 | 1,235 | 8.4 | 13s |
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| mcp-fix-bug | $0.159 (2/2) | $0.058 (2/2) | $0.107 (2/2) | – | – |
-| mcp-five-bugs | $0.111 (2/2) | $0.056 (2/2) | $0.130 (2/2) | – | – |
-| mcp-build | $0.095 (2/2) | $0.045 (2/2) | $0.072 (2/2) | – | – |
-| mcp-ops-incident | $0.077 (2/2) | $0.062 (2/2) | $0.106 (2/2) | – | – |
-| mcp-orders | $0.033 (2/2) | $0.029 (2/2) | $0.067 (2/2) | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| mcp-fix-bug | $0.159 (2/2) | $0.058 (2/2) | $0.107 (2/2) | – | – | $0.074 (2/2) |
+| mcp-five-bugs | $0.111 (2/2) | $0.056 (2/2) | $0.130 (2/2) | – | – | $0.080 (2/2) |
+| mcp-build | $0.095 (2/2) | $0.045 (2/2) | $0.072 (2/2) | – | – | $0.028 (2/2) |
+| mcp-ops-incident | $0.077 (2/2) | $0.062 (2/2) | $0.106 (2/2) | – | – | $0.051 (2/2) |
+| mcp-orders | $0.033 (2/2) | $0.029 (2/2) | $0.067 (2/2) | – | – | $0.052 (2/2) |
 
 ## Simple agent without output filtering ("-plain" setups): claude-haiku-5-5
 
@@ -52,9 +53,9 @@ Model: claude-haiku-5-5. 1 runs. Cost and tokens as reported by Claude Code (on 
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| fix-bug-big-test-suite | – | – | – | $0.004 (1/1) | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| fix-bug-big-test-suite | – | – | – | $0.004 (1/1) | – | – |
 
 ## Alias check (does the agent write real paths after seeing §N aliases?): claude-sonnet-5-5
 
@@ -67,9 +68,9 @@ Model: claude-sonnet-5-5. 10 runs. Cost and tokens as reported by Claude Code (o
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| alias-edit | – | $0.053 (4/4) | – | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| alias-edit | – | $0.053 (4/4) | – | – | – | – |
 
 Alias check (TokenTrim runs): 10 tool results shown with §N aliases, 0 tool calls where the agent wrote an alias instead of the real path (out of 14 calls).
 
@@ -84,9 +85,9 @@ Model: claude-haiku-5-5. 4 runs. Cost and tokens as reported by Claude Code (on 
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| long-five-bugs | $0.006 (2/2) | $0.006 (2/2) | – | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| long-five-bugs | $0.006 (2/2) | $0.006 (2/2) | – | – | – | – |
 
 ## Long tasks (many turns, big outputs): claude-sonnet-5-5
 
@@ -100,11 +101,11 @@ Model: claude-sonnet-5-5. 20 runs. Cost and tokens as reported by Claude Code (o
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| long-five-bugs | $0.046 (2/2) | $0.041 (4/4) | $0.078 (2/2) | – | – |
-| long-ops-incident | $0.061 (2/2) | $0.046 (2/2) | $0.082 (2/2) | – | – |
-| long-add-field | $0.070 (2/2) | $0.083 (2/2) | $0.105 (2/2) | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| long-five-bugs | $0.046 (2/2) | $0.041 (4/4) | $0.078 (2/2) | – | – | – |
+| long-ops-incident | $0.061 (2/2) | $0.046 (2/2) | $0.082 (2/2) | – | – | – |
+| long-add-field | $0.070 (2/2) | $0.083 (2/2) | $0.105 (2/2) | – | – | – |
 
 ## Short tasks (3-5 turns): claude-haiku-5-5
 
@@ -117,9 +118,9 @@ Model: claude-haiku-5-5. 4 runs. Cost and tokens as reported by Claude Code (on 
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| fix-bug-big-test-suite | $0.004 (2/2) | $0.004 (2/2) | – | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| fix-bug-big-test-suite | $0.004 (2/2) | $0.004 (2/2) | – | – | – | – |
 
 ## Short tasks (3-5 turns): claude-sonnet-5-5
 
@@ -133,11 +134,11 @@ Model: claude-sonnet-5-5. 38 runs. Cost and tokens as reported by Claude Code (o
 
 Per task: average cost (passed runs / all runs)
 
-| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain |
-|---|---|---|---|---|---|
-| fix-bug-big-test-suite | $0.034 (2/2) | $0.040 (4/4) | $0.073 (2/2) | – | – |
-| fix-build-error | $0.059 (2/2) | $0.045 (2/2) | $0.061 (2/2) | – | – |
-| json-question | $0.036 (2/2) | $0.038 (2/2) | $0.065 (2/2) | – | – |
-| log-root-cause | $0.028 (2/2) | $0.030 (2/2) | $0.062 (2/2) | – | – |
-| rename-across-files | $0.035 (2/2) | $0.034 (2/2) | $0.072 (2/2) | – | – |
-| csv-question | $0.022 (2/2) | $0.025 (2/2) | $0.055 (2/2) | – | – |
+| Task | direct | tokentrim | caveman | direct-plain | tokentrim-plain | tokentrim-mcp |
+|---|---|---|---|---|---|---|
+| fix-bug-big-test-suite | $0.034 (2/2) | $0.040 (4/4) | $0.073 (2/2) | – | – | – |
+| fix-build-error | $0.059 (2/2) | $0.045 (2/2) | $0.061 (2/2) | – | – | – |
+| json-question | $0.036 (2/2) | $0.038 (2/2) | $0.065 (2/2) | – | – | – |
+| log-root-cause | $0.028 (2/2) | $0.030 (2/2) | $0.062 (2/2) | – | – | – |
+| rename-across-files | $0.035 (2/2) | $0.034 (2/2) | $0.072 (2/2) | – | – | – |
+| csv-question | $0.022 (2/2) | $0.025 (2/2) | $0.055 (2/2) | – | – | – |
