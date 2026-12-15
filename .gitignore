@@ -9,4 +9,3 @@ benchmarks/results/.tokentrim-home/
 build/
 dist/
 htmlcov/
-.coverage
