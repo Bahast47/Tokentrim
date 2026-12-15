@@ -52,11 +52,35 @@ class McpWrap(unittest.TestCase):
             {"jsonrpc": "2.0", "id": "r4", "method": "tools/call", "params": {"name": "read_file", "arguments": {}}},
         ])
         self.assertEqual(out[1]["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual(len(out[2]["result"]["tools"]), 2)
+        self.assertEqual([t["name"] for t in out[2]["result"]["tools"]], ["get_logs", "read_file", "tokentrim_show"])
         logs = out[3]["result"]["content"][0]["text"]
         self.assertLess(len(logs), len(LOG) / 10)
         self.assertIn("similar lines omitted", logs)
         self.assertEqual(out["r4"]["result"]["content"][0]["text"], LOG)   # file-reading tool: unchanged
+
+    def test_show_tool_returns_original(self):
+        from tokentrim import originals
+        originals.enable(tempfile.mkdtemp())
+        try:
+            cfg = Config.from_level("balanced", max_tool_tokens=300)
+            stdin = io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                            "params": {"name": "get_logs", "arguments": {}}}) + "\n")
+            stdout, log = io.StringIO(), io.StringIO()
+            Wrapper([sys.executable, self.path], cfg, log=log).run(stdin, stdout)
+            text = json.loads(stdout.getvalue())["result"]["content"][0]["text"]
+            self.assertIn("call the tokentrim_show tool with id ", text)
+            self.assertNotIn("`tokentrim show", text)
+            oid = text.rsplit("with id ", 1)[1].split()[0]
+            out = self._run([{"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                              "params": {"name": "tokentrim_show", "arguments": {"id": oid, "grep": "items/299 "}}},
+                             {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                              "params": {"name": "tokentrim_show", "arguments": {"id": "000000000000"}}}])
+            shown = out[7]["result"]["content"][0]["text"]
+            self.assertIn("/api/items/299 200", shown)
+            self.assertFalse(out[7]["result"]["isError"])
+            self.assertTrue(out[8]["result"]["isError"])
+        finally:
+            originals.disable()
 
 
 if __name__ == "__main__":

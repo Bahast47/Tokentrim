@@ -4,9 +4,13 @@
     tokentrim mcp -l aggressive -- python3 my_server.py
 
 In the agent's MCP config, put `tokentrim mcp --` in front of the server's command. Every message
-passes through unchanged except the result of a `tools/call`, whose text content is trimmed with
-the same rules as the proxy (saved settings by default). Results of file-reading tools are never
-changed, and anything a lossy rule cuts is saved for `tokentrim show`.
+passes through unchanged except:
+  * the result of a `tools/call`, whose text content is trimmed with the same rules as the proxy
+    (saved settings by default). Results of file-reading tools are never changed.
+  * the `tools/list` result, which gets one extra tool, `tokentrim_show`. Anything a lossy rule cuts
+    is saved, and the note in the trimmed result points to this tool, so an agent without a shell
+    (common for MCP-only setups) can still get the full output back. Calls to `tokentrim_show` are
+    answered by the wrapper itself and never reach the server.
 
 Why next to the proxy: it works where you cannot change the API address (desktop apps, subscription
 logins), and results get small before the agent's own size limit, so the agent reads them directly
@@ -15,36 +19,78 @@ instead of saving them to a file and searching it.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
 
+from . import originals
 from .core import Config, estimate_tokens, trim_text
 from .messages import FILE_TOOL_RE
 
+SHOW_TOOL = "tokentrim_show"
+SHOW_SPEC = {
+    "name": SHOW_TOOL,
+    "description": ("Get back the full text of a tool result that TokenTrim shortened. Use the id from the "
+                    "'[tokentrim cut this output ...]' note. Optional: lines ('120-200') or grep (regex) for a part."),
+    "inputSchema": {"type": "object", "properties": {
+        "id": {"type": "string", "description": "12-character id from the note"},
+        "lines": {"type": "string", "description": "line range, e.g. 120-200"},
+        "grep": {"type": "string", "description": "only lines matching this regex (case-insensitive)"}},
+        "required": ["id"]},
+}
+_SHELL_NOTE = re.compile(r"`tokentrim show ([0-9a-f]{12})` \(--lines A-B, --grep TEXT\)")
+
 
 class Wrapper:
-    def __init__(self, command: "list[str]", cfg_source, log=sys.stderr):
+    def __init__(self, command: "list[str]", cfg_source, log=sys.stderr, show_tool: bool = True):
         self.command = command
         self.cfg_source = cfg_source  # Config or LiveConfig
         self.log = log
-        self.pending: "dict[str, str]" = {}  # request id -> tool name
+        self.show_tool = show_tool
+        self.pending: "dict[str, str]" = {}  # request id -> tool name ("" = tools/list)
         self.lock = threading.Lock()
+        self.out_lock = threading.Lock()
         self.saved = 0
+        self.shows = 0
 
     def cfg(self) -> Config:
         return self.cfg_source.get() if hasattr(self.cfg_source, "get") else self.cfg_source
 
-    # client -> server
-    def note_request(self, line: str) -> None:
+    # client -> server. Returns the line to forward, or None when the wrapper answered it itself.
+    def note_request(self, line: str, reply=None) -> "str | None":
         try:
             msg = json.loads(line)
         except ValueError:
-            return
+            return line
+        if isinstance(msg, dict) and self.show_tool and msg.get("method") == "tools/call" \
+                and (msg.get("params") or {}).get("name") == SHOW_TOOL and "id" in msg:
+            if reply:
+                reply(json.dumps(self.answer_show(msg), ensure_ascii=False))
+            return None
         for m in msg if isinstance(msg, list) else [msg]:
-            if isinstance(m, dict) and m.get("method") == "tools/call" and "id" in m:
+            if isinstance(m, dict) and "id" in m and m.get("method") in ("tools/call", "tools/list"):
                 with self.lock:
-                    self.pending[json.dumps(m["id"])] = str((m.get("params") or {}).get("name", ""))
+                    self.pending[json.dumps(m["id"])] = (str((m.get("params") or {}).get("name", ""))
+                                                         if m["method"] == "tools/call" else "")
+        return line
+
+    def answer_show(self, msg: dict) -> dict:
+        args = (msg.get("params") or {}).get("arguments") or {}
+        oid = str(args.get("id", "")).strip().strip("`")
+        text = originals.load(oid)
+        self.shows += 1
+        if text is None:
+            body, err = f"no saved output with id {oid!r} (originals are kept for 14 days)", True
+        else:
+            try:
+                body, err = originals.render(oid, text, args.get("lines") or None, args.get("grep") or None), False
+            except (ValueError, re.error) as e:
+                body, err = f"tokentrim: {e}", True
+        self.log.write(f"[tokentrim mcp] {SHOW_TOOL} {oid}{' (not found)' if text is None else ''}\n")
+        self.log.flush()
+        return {"jsonrpc": "2.0", "id": msg["id"],
+                "result": {"content": [{"type": "text", "text": body}], "isError": err}}
 
     # server -> client
     def rewrite_response(self, line: str) -> str:
@@ -59,13 +105,22 @@ class Wrapper:
             with self.lock:
                 tool = self.pending.pop(json.dumps(m["id"]), None)
             result = m.get("result")
-            if tool is None or not isinstance(result, dict) or not isinstance(result.get("content"), list):
+            if tool == "" and isinstance(result, dict) and isinstance(result.get("tools"), list):
+                if self.show_tool and not any(isinstance(t, dict) and t.get("name") == SHOW_TOOL
+                                              for t in result["tools"]):
+                    result["tools"].append(SHOW_SPEC)
+                    changed = True
+                continue
+            if not tool or not isinstance(result, dict) or not isinstance(result.get("content"), list):
                 continue
             lossy = not FILE_TOOL_RE.search(tool)
             for item in result["content"]:
                 if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                     before = item["text"]
                     after = trim_text(before, self.cfg(), lossy=lossy)
+                    if self.show_tool:
+                        after = _SHELL_NOTE.sub(lambda mo: f"call the {SHOW_TOOL} tool with id {mo.group(1)} "
+                                                           "(optional lines / grep)", after)
                     if after != before:
                         item["text"] = after
                         changed = True
@@ -82,12 +137,18 @@ class Wrapper:
         proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1)
 
+        def write(line: str) -> None:
+            with self.out_lock:
+                stdout.write(line + "\n")
+                stdout.flush()
+
         def pump_in():
             try:
                 for line in stdin:
-                    self.note_request(line)
-                    proc.stdin.write(line)
-                    proc.stdin.flush()
+                    fwd = self.note_request(line.rstrip("\n"), reply=write)
+                    if fwd is not None:
+                        proc.stdin.write(fwd + "\n")
+                        proc.stdin.flush()
             except (BrokenPipeError, ValueError):
                 pass
             finally:
@@ -96,10 +157,11 @@ class Wrapper:
                 except OSError:
                     pass
 
-        threading.Thread(target=pump_in, daemon=True).start()
+        reader = threading.Thread(target=pump_in, daemon=True)
+        reader.start()
         with proc.stdout:
             for line in proc.stdout:
-                out = self.rewrite_response(line.rstrip("\n"))
-                stdout.write(out + "\n")
-                stdout.flush()
-        return proc.wait()
+                write(self.rewrite_response(line.rstrip("\n")))
+        code = proc.wait()
+        reader.join(timeout=1)  # replies the wrapper wrote itself after the server closed
+        return code

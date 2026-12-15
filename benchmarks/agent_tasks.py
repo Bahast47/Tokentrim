@@ -604,5 +604,43 @@ class McpOrders(Task):
         return got == self.expected, f"answer={got!r} expected={self.expected!r}"
 
 
-MCP_TASKS = [McpFixBug, McpFiveBugs, McpBuild, McpOps, McpOrders]
+class McpLossyRecall(Task):
+    """The answer is in a *passing* test line, which TokenTrim's lossy 'passing tests' rule cuts.
+    Test names are made at runtime from a hash, so the agent cannot work them out from the source;
+    it has to see the full test output (or get the cut original back). Measures whether lossy
+    cuts cost correctness, and whether the agent recovers the original when it needs it."""
+    name = "mcp-lossy-recall"
+    mcp = True
+    prompt = ("Use the run_tests tool. Exactly one test has 'tromso' in its method name. Write that full "
+              "method name (for example test_bergen_1a2b3c) to answer.txt, nothing else.")
+    REGIONS = ["oslo", "bergen", "trondheim", "stavanger", "drammen", "kristiansand", "fredrikstad",
+               "sandnes", "bodo", "alesund", "moss", "hamar", "molde", "narvik", "harstad", "lillehammer"]
+
+    def setup(self, root):
+        import random as _random
+        rng = _random.Random(7)
+        names = [f"test_{rng.choice(self.REGIONS)}_{_h(i + 1000, 6)}" for i in range(240)]
+        k = rng.randrange(60, 180)
+        names[k] = f"test_tromso_{_h(k + 1000, 6)}"
+        self.expected = names[k]
+        gen = ("import hashlib\nimport unittest\n\nREGIONS = " + repr(self.REGIONS) + "\n\n\n"
+               "class TestRegions(unittest.TestCase):\n    pass\n\n\n"
+               "def _name(i):\n"
+               "    # names come from a seeded shuffle of hashes, so they are only known when the tests run\n"
+               "    import random\n    rng = random.Random(7)\n"
+               "    names = [f\"test_{rng.choice(REGIONS)}_{hashlib.md5(str(j + 1000).encode()).hexdigest()[:6]}\" "
+               "for j in range(240)]\n"
+               "    k = rng.randrange(60, 180)\n"
+               "    names[k] = f\"test_tromso_{hashlib.md5(str(k + 1000).encode()).hexdigest()[:6]}\"\n"
+               "    return names[i]\n\n\n"
+               "for _i in range(240):\n"
+               "    setattr(TestRegions, _name(_i), lambda self, _i=_i: self.assertGreaterEqual(_i, 0))\n")
+        _write(root, {"test_regions.py": gen})
+
+    def check(self, root):
+        got = _read(root, "answer.txt").strip()
+        return got == self.expected, f"answer={got!r} expected={self.expected!r}"
+
+
+MCP_TASKS = [McpFixBug, McpFiveBugs, McpBuild, McpOps, McpOrders, McpLossyRecall]
 EXTRA_TASKS += MCP_TASKS
