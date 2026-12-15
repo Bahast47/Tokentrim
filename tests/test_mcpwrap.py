@@ -83,5 +83,30 @@ class McpWrap(unittest.TestCase):
             originals.disable()
 
 
+class ProxyWithoutShell(unittest.TestCase):
+    """The proxy must not make cuts the agent cannot undo: no shell tool -> no lossy rules."""
+    TESTS = "\n".join(f"test_case_{i} (t.T) ... ok" for i in range(60)) + "\n\nRan 60 tests\n\nOK"
+
+    def _body(self, tools):
+        return {"model": "m", "tools": [{"name": n, "input_schema": {}} for n in tools], "messages": [
+            {"role": "user", "content": "go"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "mcp__ci__run_tests",
+                                               "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": self.TESTS}]}]}
+
+    def _result(self, tools):
+        from tokentrim.messages import trim_request
+        return trim_request(self._body(tools), Config.from_level("balanced")).body["messages"][2]["content"][0]["content"]
+
+    def test_shell_available_cuts(self):
+        self.assertIn("passing tests omitted", self._result(["Bash", "mcp__ci__run_tests"]))
+        self.assertIn("passing tests omitted", self._result(["mcp__ci__run_tests", "mcp__ci__tokentrim_show"]))
+
+    def test_no_shell_keeps_lines(self):
+        out = self._result(["mcp__ci__run_tests", "Read"])
+        self.assertNotIn("omitted", out)
+        self.assertIn("test_case_59 (t.T) ... ok", out)
+
+
 if __name__ == "__main__":
     unittest.main()

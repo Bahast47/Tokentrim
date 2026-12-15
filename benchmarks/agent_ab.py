@@ -43,6 +43,7 @@ from agent_tasks import EXTRA_TASKS, TASKS  # noqa: E402
 
 from tokentrim import originals  # noqa: E402
 from tokentrim.core import ALIAS_MARK, ALIAS_NOTE, Config, estimate_tokens, trim_text  # noqa: E402
+from tokentrim.messages import can_recover, without_recoverable_cuts  # noqa: E402
 
 CUT_NOTE = "[tokentrim cut this output"
 
@@ -122,6 +123,9 @@ def transcript_stats(events: "list[dict]") -> dict:
     wrote an alias (§N) into a tool call instead of the real path. Trimming is deterministic, so
     re-running it on the local transcript shows exactly what the model saw through the proxy."""
     cfg = Config.from_level("balanced")
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    if init.get("tools") and not can_recover({"tools": [{"name": n} for n in init["tools"]]}):
+        cfg = without_recoverable_cuts(cfg)  # what the proxy does when the agent has no shell
     aliased = leaks = calls = text_leaks = tests_collapsed = out_before = out_after = cuts = shows = 0
     for ev in events:
         for block in ((ev.get("message") or {}).get("content") or []):

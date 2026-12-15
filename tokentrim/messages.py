@@ -16,6 +16,7 @@ instruction and every decision it made.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import difflib
 import hashlib
 import json
@@ -177,6 +178,38 @@ def count_request_tokens(body: dict) -> int:
 # tool outputs
 # --------------------------------------------------------------------------- #
 FILE_TOOL_RE = re.compile(r"read|view|^cat$|open_?file|get_?file|edit", re.IGNORECASE)
+# tools the agent could use to run `tokentrim show` (or the MCP wrapper's own tokentrim_show tool)
+SHELL_TOOL_RE = re.compile(r"bash|shell|terminal|^exec(_command)?$|run_?command|powershell|^cmd$|tokentrim_show", re.IGNORECASE)
+
+
+def declared_tools(body: dict) -> "list[str] | None":
+    """Names of the tools the request offers the model (all API formats), or None if it declares none."""
+    tools = body.get("tools")
+    if not isinstance(tools, list) or not tools:
+        return None
+    names = []
+    for t in tools:
+        if not isinstance(t, dict):
+            continue
+        names.append(str(t.get("name") or (t.get("function") or {}).get("name") or t.get("type") or ""))
+        for decl in t.get("functionDeclarations") or t.get("function_declarations") or []:  # Gemini
+            if isinstance(decl, dict):
+                names.append(str(decl.get("name", "")))
+    return names
+
+
+def can_recover(body: dict) -> bool:
+    """False when the request declares tools and none of them can run `tokentrim show`: then text cut
+    by a lossy rule would be lost for good (e.g. an agent that only has MCP tools, no shell)."""
+    names = declared_tools(body)
+    return names is None or any(SHELL_TOOL_RE.search(n) for n in names)
+
+
+def without_recoverable_cuts(cfg: Config) -> Config:
+    """The same config minus the lossy rules that rely on `tokentrim show` to get text back.
+    The size cap (max_tool_tokens) stays: it is a safety limit, and its note says how to narrow the call."""
+    return dataclasses.replace(cfg, collapse_progress=False, collapse_passing_tests=False, fold_templates=False,
+                               near_duplicates=False)
 
 
 def tool_names(body: dict) -> "dict[str, str]":
@@ -437,6 +470,8 @@ def apply_reply_style(body: dict, style: str, api: "str | None" = None) -> bool:
 
 def trim_request(body: dict, cfg: "Config | None" = None, api: "str | None" = None) -> TrimResult:
     cfg = cfg or Config.from_level("balanced")
+    if not can_recover(body):
+        cfg = without_recoverable_cuts(cfg)
     body = copy.deepcopy(body)
     before = count_request_tokens(body)
     st = _State(cfg, tool_names(body))
