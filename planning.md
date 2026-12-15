@@ -58,3 +58,6 @@ updated, and the issue is moved to *Done* on the board.
 | 51 | Fold look-alike lines + JSON rows (odd ones and errors stay), file reads never changed: offline balanced 79% → 95%; beats caveman on JSON (359 vs 378), grep (223 vs 278), Java (162 vs 163) | Bahast47 | |
 | 51 | Reply style `--reply-style terse` (~100-token instruction): 291 reply tokens vs caveman 328, "Answer concisely." 446; 40/40 correct | Bahast47 | |
 | 51 | MCP wrapper `tokentrim mcp -- <server>`: Sonnet MCP tasks −40%, 10/10 passed (124 tests) | Bahast47 | |
+| 51 | Proxy bug found by new `mcp-lossy-recall` task: lossy cuts with no shell = data lost for good (task failed). Proxy now skips recoverable-only cuts when no tool can run `tokentrim show`; MCP wrapper adds a `tokentrim_show` tool (127 tests) | Bahast47 | |
+| 51 | Benchmark rerun on current engine, 5 runs/setup (600 runs, 599 passed; 1 caveman fail). Engine tag per run, mean ± sd, 95% bootstrap CI. MCP: wrapper −34% Sonnet / −49% Haiku, proxy −18% / −9% (n.s.), caveman +23% / −1%. Short Sonnet: TokenTrim −24%, terse −29%. Wrapper: 111 cuts, 20 recoveries, all passed | Bahast47 | Earlier MCP proxy −47% came from lossy cuts that could not be undone without a shell |
+| 51 | CI: coverage gate (87%, fails < 80%) | Bahast47 | Branch protection: set in GitHub settings |

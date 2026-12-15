@@ -61,15 +61,24 @@ All numbers are measured and can be re-run: `python3 benchmarks/compare_tools.py
 `python3 benchmarks/agent_ab.py` (real Claude Code sessions). Raw data: [benchmarks/results/](benchmarks/results/).
 
 **Real agent sessions with MCP tools** that return full output (test runs, build logs, service logs, JSON),
-5 tasks × 2 runs per setup, Claude Code:
+6 tasks × 5 runs per setup and model, Claude Code, current engine. Change vs no tool with a 95% bootstrap interval:
 
 | Setup | Sonnet 5.5: cost / run | Haiku 5.5: cost / run | Tasks passed |
 |---|---|---|---|
-| No tool | $0.095 | $0.007 | 20/20 |
-| **TokenTrim (balanced)** | **$0.050 (−47%)** | **$0.005 (−23%)** | **20/20** |
-| caveman | $0.097 (+2%) | $0.008 (+15%) | 20/20 |
-| **TokenTrim MCP wrapper** (`tokentrim mcp --`, newer rules) | **$0.057 (−40%)** | | **10/10** |
+| No tool | $0.073 | $0.008 | 60/60 |
+| **TokenTrim MCP wrapper** (`tokentrim mcp --`) | **$0.049 (−34% [−38, −27])** | **$0.004 (−49% [−60, −39])** | **60/60** |
+| TokenTrim proxy (balanced) | $0.060 (−18% [−24, −10]) | $0.007 (−9% [−28, +12], not clear) | 60/60 |
+| caveman | $0.090 (+23% [+14, +34]) | $0.008 (−1% [−22, +21]) | 60/60 |
 | rtk | passes MCP results through unchanged (`rtk pipeline explain`), so same as no tool | | |
+
+For MCP tools, use the wrapper. These agents have no shell, so the proxy skips the cuts the agent could only
+undo with `tokentrim show` (otherwise data would be lost: on a task whose answer sat in a passing-test line, the
+proxy failed before this fix). The wrapper makes those cuts and adds a `tokentrim_show` tool: across 60 runs it cut
+111 results, the agent fetched the original 20 times when it needed it, and every run passed.
+
+**Shell tasks** (5 runs per setup and model): short tasks, Sonnet: TokenTrim −24% [−33, −12], with
+`--reply-style terse` −29% [−37, −18], caveman +66%. Haiku: −12% (not clear). Long tasks: within noise for
+TokenTrim (Sonnet −7%, Haiku +3%), terse reply style −11% on Haiku, caveman +43% to +52%.
 
 **Offline, 12 typical tool outputs** (o200k tokens; "lost" = an important line is gone for good):
 
@@ -88,15 +97,15 @@ All numbers are measured and can be re-run: `python3 benchmarks/compare_tools.py
 | **TokenTrim `--reply-style terse`** | **10/10** | **291 (−54%)** | **$0.0134** |
 | caveman (`/caveman`) | 10/10 | 328 (−48%) | $0.0522 |
 
-**Honest limits.** With shell commands, current models filter output themselves (`| tail`, `grep`), so in those
-sessions every tool's effect was within noise (TokenTrim about −5%; caveman +50% to +82% because of its fixed
-overhead). TokenTrim pays off where large tool results reach the model: MCP and API tools, CI and log tools, and
+**Honest limits.** With shell commands, current models filter output themselves (`| tail`, `grep`), so the savings in
+long shell sessions are within noise; caveman costs more there because of its fixed overhead. TokenTrim pays off where large tool results reach the model: MCP and API tools, CI and log tools, and
 apps that send tool output straight to an LLM. Claude Code itself saves very large tool results (~100 KB+) to a
-file, so the gain is on results below that size. 2 runs per task and model; one agent (Claude Code).
+file, so the gain is on results below that size. 5 runs per task, setup and model; one agent (Claude Code); the
+reply-style table above is an earlier, smaller run.
 
 ## Status
 Working prototype: trimming engine (18 rules, lossless by default; anything cut is saved and the agent gets it
 back with `tokentrim show <id>`), proxy for any LLM provider (Anthropic, OpenAI, Gemini, Ollama, every
 OpenAI-compatible API) with real usage tracking, CLI, settings UI (`tokentrim ui`) with a checkbox, a live savings
-overview and examples per rule, an MCP wrapper (`tokentrim mcp --`), an optional terse reply style, and a benchmark suite comparing TokenTrim with caveman and rtk. 124 unit tests.
+overview and examples per rule, an MCP wrapper (`tokentrim mcp --`), an optional terse reply style, and a benchmark suite comparing TokenTrim with caveman and rtk. 127 unit tests, 87% coverage (CI fails below 80%).
 Run `python3 -m unittest discover -s tests`.
