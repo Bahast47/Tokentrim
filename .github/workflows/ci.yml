@@ -18,6 +18,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install optional dependencies
-        run: pip install pillow
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: pip install pillow coverage
+      - name: Run unit tests (with coverage)
+        run: python -m coverage run --source=tokentrim -m unittest discover -s tests -v
+      - name: Coverage report (fails below 80%)
+        run: python -m coverage report --fail-under=80

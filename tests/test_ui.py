@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import tempfile
@@ -74,6 +75,9 @@ class HelpTexts(unittest.TestCase):
                 for field in ("title", "caption", "before", "after"):
                     self.assertTrue(e[field], f"{key}.{e['kind']}.{field}")
                 # every example is produced by the real engine and must actually save tokens
+                # (image shrinking needs the optional Pillow; without it the image stays as it is)
+                if key == "shrink_images" and importlib.util.find_spec("PIL") is None:
+                    continue
                 self.assertLess(e["tokens_after"], e["tokens_before"], f"{key}.{e['kind']}")
 
     def test_cap_examples_keep_the_error(self):
