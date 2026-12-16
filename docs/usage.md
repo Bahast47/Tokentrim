@@ -17,10 +17,15 @@ Needs Python 3.9 or newer and git. No other dependencies.
 ```sh
 git clone https://github.com/Bahast47/Tokentrim.git
 cd Tokentrim
-python3 -m pip install --user -e .          # or inside a virtualenv: pip install -e .
+python3 -m pip install --user .             # or inside a virtualenv: pip install .
 python3 -m pip install --user tiktoken      # optional: exact OpenAI counts, better estimates
 tokentrim --version
 ```
+
+To update later: `git pull` and run the same install command again. Developers who want
+`pip install -e .` (edits take effect without reinstalling) need pip ≥ 21.3; older pip, such as
+the one shipped with macOS, fails with "setup.py not found". Upgrade it first:
+`python3 -m pip install --user --upgrade pip`.
 
 If `tokentrim: command not found`: the user scripts folder is not on your PATH. Either run
 `python3 -m tokentrim ...` instead, or add the folder pip printed (macOS: `~/Library/Python/3.X/bin`,
