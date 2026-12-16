@@ -170,6 +170,12 @@ def cmd_ui(args) -> int:
     return 0
 
 
+def _net(saved: int, pct: float, approx: str = "") -> str:
+    """'saved: 1,627 (0.8%)', or 'added: 1,793 (0.6%)' when trimming made requests bigger overall."""
+    word = "saved" if saved >= 0 else "added"
+    return f"{word}: {approx}{abs(saved):,} ({abs(pct):.1f}%)"
+
+
 def cmd_stats(args) -> int:
     from .settings import read_stats
     s = read_stats()
@@ -177,13 +183,13 @@ def cmd_stats(args) -> int:
         print("no stats yet (run the proxy first)")
         return 0
     print(f"requests: {s['requests']:,}\n\nTrimming (estimated):\n  input tokens before: ~{s['before']:,}\n"
-          f"  input tokens after:  ~{s['after']:,}\n  saved: ~{s['saved']:,} ({s['percent']:.1f}%)")
+          f"  input tokens after:  ~{s['after']:,}\n  {_net(s['saved'], s['percent'], '~')}")
     e = s["exact"]
     if e["requests"]:
         methods = ", ".join(f"{m} ×{n:,}" for m, n in e["methods"].items())
         print(f"\nTrimming (exact, {e['requests']:,} requests: {methods}):\n"
               f"  input tokens before: {e['before']:,}\n  input tokens after:  {e['after']:,}\n"
-              f"  saved: {e['saved']:,} ({e['percent']:.1f}%)")
+              f"  {_net(e['saved'], e['percent'])}")
     if s["requests_with_usage"]:
         u = s["usage"]
         print(f"\nReal usage reported by the API ({s['requests_with_usage']:,} requests):\n"

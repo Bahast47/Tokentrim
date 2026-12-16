@@ -457,7 +457,10 @@ async function loadStats() {
     const pill = $("#proxyPill");
     if (stats.requests) {
       pill.style.display = "block";
-      pill.textContent = `Proxy: ${fmt(stats.saved)} tokens saved (${stats.percent.toFixed(1)}%) over ${fmt(stats.requests)} requests`;
+      const ex = stats.exact && stats.exact.requests ? stats.exact : null;
+      const n = ex ? ex.saved : stats.saved, p = ex ? ex.percent : stats.percent;
+      pill.textContent = `Proxy: ${fmt(Math.abs(n))} tokens ${n >= 0 ? "saved" : "added"} (${Math.abs(p).toFixed(1)}%, `
+        + `${ex ? "exact, " + fmt(ex.requests) + " requests" : "estimated, " + fmt(stats.requests) + " requests"})`;
     }
     renderUsage();
   } catch (e) { /* UI works without the proxy */ }
