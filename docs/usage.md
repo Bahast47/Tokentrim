@@ -38,6 +38,39 @@ tokentrim proxy --upstream anthropic &
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8770   # Claude Code: or "env" in ~/.claude/settings.json
 ```
 
+### Windows (PowerShell)
+
+On Windows, `python3` usually opens the Microsoft Store shortcut and fails with "Python was not
+found". Use `python` (or the `py` launcher) instead. Python from python.org or
+`winget install Python.Python.3.12` both work; tick "Add python.exe to PATH" in the installer.
+
+```powershell
+git clone https://github.com/Bahast47/Tokentrim.git
+cd Tokentrim
+python -m pip install --user .
+python -m pip install --user tiktoken   # optional
+tokentrim --version                      # if not found: python -m tokentrim --version
+```
+
+`--user` puts `tokentrim.exe` in `%APPDATA%\Python\Python3X\Scripts`. To add it to your PATH for good
+(open a new terminal afterwards):
+
+```powershell
+$scripts = python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"
+[Environment]::SetEnvironmentVariable('Path', "$scripts;" + [Environment]::GetEnvironmentVariable('Path','User'), 'User')
+```
+
+PowerShell has no `&` background jobs or `export`. Start the proxy in its own window, then set the
+variable in the terminal where you start your agent:
+
+```powershell
+Start-Process tokentrim -ArgumentList 'proxy','--upstream','anthropic'   # or run it in a second terminal
+$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8770"                        # this terminal only
+# for every new terminal: [Environment]::SetEnvironmentVariable('ANTHROPIC_BASE_URL','http://127.0.0.1:8770','User')
+```
+
+In cmd.exe, use `set ANTHROPIC_BASE_URL=http://127.0.0.1:8770` instead.
+
 
 ## Levels
 
