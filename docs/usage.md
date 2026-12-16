@@ -10,7 +10,29 @@ that noise. It never changes system prompts, user messages, thinking, tool
 calls or final answers. Only in `aggressive` (or when you tick the box) does it
 also drop short AI progress messages like "Let me run the tests..." from the history.
 
-No dependencies (Python ≥ 3.9). `pip install tiktoken` gives exact token counts.
+## Install
+
+Needs Python 3.9 or newer and git. No other dependencies.
+
+```sh
+git clone https://github.com/Bahast47/Tokentrim.git
+cd Tokentrim
+python3 -m pip install --user -e .          # or inside a virtualenv: pip install -e .
+python3 -m pip install --user tiktoken      # optional: exact OpenAI counts, better estimates
+tokentrim --version
+```
+
+If `tokentrim: command not found`: the user scripts folder is not on your PATH. Either run
+`python3 -m tokentrim ...` instead, or add the folder pip printed (macOS: `~/Library/Python/3.X/bin`,
+Linux: `~/.local/bin`, Windows: `%APPDATA%\Python\Python3X\Scripts`) to PATH.
+
+Then start the proxy and point your agent at it (see Usage below), for example:
+
+```sh
+tokentrim proxy --upstream anthropic &
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8770   # Claude Code: or "env" in ~/.claude/settings.json
+```
+
 
 ## Levels
 
