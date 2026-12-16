@@ -79,7 +79,12 @@ wait), the original and the trimmed request are both counted:
 | OpenAI (GPT-4o, 4.1, 5, o-series) | locally with tiktoken `o200k_base` (`pip install tiktoken`) | none |
 | others (Ollama, LM Studio, ...) | not counted; the estimate is shown | none |
 
-`tokentrim stats` and the UI show the exact numbers next to the estimate. Trimming itself still uses the
+`tokentrim stats` and the UI show the exact numbers next to the estimate, plus what the saving is
+**worth in full-price input tokens**: each request's saved tokens are weighted by how that request was
+billed (Anthropic cache reads 10%, cache writes 125%), so a cut tool output counts once as a cache write
+and then as a cheap cache read in every later request. Multiply by your input price for money (the UI does).
+The estimate counts everything the model reads, tool definitions included; with tiktoken installed it is
+within ~30% of Claude's real count (its tokenizer differs), and its percentages match the exact ones closely. Trimming itself still uses the
 fast local counter, so turning this on never changes what is cut or breaks prompt caching. A failed count
 (rate limit, unusual auth) is skipped; add `-v` to see why.
 

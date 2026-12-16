@@ -497,7 +497,7 @@ function renderUsage() {
     + `<tr class="total"><td>Removed by TokenTrim before sending <span class="muted">(estimated)</span></td><td class="num">${fmt(s.saved)}</td><td class="num">−${usd(s.saved * effective)}</td></tr>`
     + (s.exact && s.exact.requests ? `<tr class="total"><td>Removed, exact count <span class="muted">(${fmt(s.exact.requests)} requests,
         ${Object.keys(s.exact.methods).join(", ")}; ${s.exact.percent.toFixed(1)}%)</span></td>
-        <td class="num">${fmt(s.exact.saved)}</td><td class="num">−${usd(s.exact.saved * effective)}</td></tr>` : "");
+        <td class="num">${fmt(s.exact.saved)}</td><td class="num">${s.exact.saved_full_price < 0 ? "+" : "−"}${usd(Math.abs(s.exact.saved_full_price) * P)}</td></tr>` : "");
 }
 
 async function init() {

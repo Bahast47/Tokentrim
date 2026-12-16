@@ -190,6 +190,9 @@ def cmd_stats(args) -> int:
         print(f"\nTrimming (exact, {e['requests']:,} requests: {methods}):\n"
               f"  input tokens before: {e['before']:,}\n  input tokens after:  {e['after']:,}\n"
               f"  {_net(e['saved'], e['percent'])}")
+        w = e["saved_full_price"]
+        print(f"  worth: {'+' if w < 0 else ''}{abs(w):,} full-price input tokens "
+              f"(cache discounts applied; × your price per input token = money {'lost' if w < 0 else 'saved'})")
     if s["requests_with_usage"]:
         u = s["usage"]
         print(f"\nReal usage reported by the API ({s['requests_with_usage']:,} requests):\n"

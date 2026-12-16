@@ -50,10 +50,29 @@ class LiveConfig:
             return self._cfg
 
 
+# Price of a cached input token relative to a normal one (Anthropic: reads 10%, writes 125%).
+CACHE_PRICE = {"anthropic count_tokens": (0.1, 1.25)}
+
+
+def price_weight(method: str, usage: "dict | None") -> float:
+    """What one input token of this request cost, relative to the full input price.
+
+    Trimmed text would have been billed like the rest of the request: a new tool output is written
+    to the cache once (125%), and read from it (10%) in every later request of the session. Weighting
+    each request's saved tokens by its own billing mix adds that up over the session. Without usage
+    data, or for providers without a known cache price, a token counts as full price."""
+    rates = CACHE_PRICE.get(method)
+    if not rates or not isinstance(usage, dict):
+        return 1.0
+    i, r, w = (max(int(usage.get(k, 0) or 0), 0) for k in ("input", "cache_read", "cache_write"))
+    total = i + r + w
+    return (i + rates[0] * r + rates[1] * w) / total if total else 1.0
+
+
 def read_stats(last: int = 20) -> dict:
     """Totals from the proxy log: estimated trimming savings + real usage reported by the API."""
     n = before = after = cache_hits = with_usage = 0
-    ex = {"requests": 0, "before": 0, "after": 0, "methods": {}}
+    ex = {"requests": 0, "before": 0, "after": 0, "methods": {}, "saved_full_price": 0.0}
     usage = {"input": 0, "cache_read": 0, "cache_write": 0, "output": 0}
     models: "dict[str, int]" = {}
     recent = []
@@ -67,6 +86,7 @@ def read_stats(last: int = 20) -> dict:
                         ex["requests"] += 1
                         ex["before"] += eb
                         ex["after"] += ea
+                        ex["saved_full_price"] += (eb - ea) * price_weight(r.get("method", ""), r.get("usage"))
                         ex["methods"][r.get("method", "?")] = ex["methods"].get(r.get("method", "?"), 0) + 1
                         continue
                     b, a = int(r["before"]), int(r["after"])
@@ -95,5 +115,5 @@ def read_stats(last: int = 20) -> dict:
             "usage": usage, "requests_with_usage": with_usage, "local_cache_hits": cache_hits,
             "cache_hit_rate": 100.0 * usage["cache_read"] / total_in if total_in else 0.0,
             "models": models, "recent": recent,
-            "exact": dict(ex, saved=ex["before"] - ex["after"],
+            "exact": dict(ex, saved=ex["before"] - ex["after"], saved_full_price=round(ex["saved_full_price"]),
                           percent=100.0 * (ex["before"] - ex["after"]) / ex["before"] if ex["before"] else 0.0)}

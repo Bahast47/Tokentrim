@@ -62,6 +62,14 @@ class Helpers(unittest.TestCase):
         b = exact.gemini_count_body("/v1beta/models/gemini-x:generateContent", {"contents": [1], "safetySettings": []})
         self.assertEqual(b, {"generateContentRequest": {"contents": [1], "model": "models/gemini-x"}})
 
+    def test_price_weight(self):
+        w = settings.price_weight
+        self.assertAlmostEqual(w("anthropic count_tokens", {"input": 0, "cache_read": 100, "cache_write": 0}), 0.1)
+        self.assertAlmostEqual(w("anthropic count_tokens", {"input": 0, "cache_read": 0, "cache_write": 100}), 1.25)
+        self.assertAlmostEqual(w("anthropic count_tokens", {"input": 50, "cache_read": 50, "cache_write": 0}), 0.55)
+        self.assertEqual(w("anthropic count_tokens", None), 1.0)          # no billing data: full price
+        self.assertEqual(w("o200k_base (local)", {"cache_read": 100}), 1.0)  # no known cache price
+
     def test_method_for(self):
         self.assertEqual(exact.method_for("anthropic", "claude-x"), "anthropic count_tokens")
         self.assertEqual(exact.method_for("gemini", None), "gemini countTokens")
@@ -111,6 +119,9 @@ class ProxyExact(unittest.TestCase):
         self.assertEqual(h.get("X-Api-Key") or h.get("x-api-key"), "sk-test")   # the client's own key
         self.assertGreater(e["saved"], 0)
         self.assertIn("anthropic count_tokens", e["methods"])
+        with open(settings.STATS_FILE) as f:
+            last = [json.loads(line) for line in f if '"exact"' in line][-1]
+        self.assertEqual(last["usage"]["input"], 5)  # billing mix stored with the exact count
 
     def test_untrimmed_request_counted_once(self):
         self.post("/v1/messages", {"model": "claude-x", "max_tokens": 5, "messages": [{"role": "user", "content": "hi"}]})

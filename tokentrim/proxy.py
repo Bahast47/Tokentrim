@@ -65,7 +65,7 @@ def _append_stats(entry: dict) -> None:
 
 
 def _measure_exact(upstream: str, path: str, api, model, original: dict, trimmed: dict, headers: dict,
-                   verbose: bool) -> None:
+                   verbose: bool, usage: "dict | None" = None) -> None:
     """Runs in a background thread after the response was sent: exact before/after counts."""
     try:
         m = exact.measure(upstream, path, api, model, original, trimmed, headers)
@@ -77,7 +77,10 @@ def _measure_exact(upstream: str, path: str, api, model, original: dict, trimmed
         return
     sys.stderr.write(f"[tokentrim] exact ({m['method']}): {m['before']:,} -> {m['after']:,} tokens "
                      f"({_change(m['before'] - m['after'], m['before'])})\n")
-    _append_stats({"t": time.time(), "kind": "exact", "path": path.split("?", 1)[0], "model": model, **m})
+    entry = {"t": time.time(), "kind": "exact", "path": path.split("?", 1)[0], "model": model, **m}
+    if usage:
+        entry["usage"] = usage  # billing mix of this request, to price the saved tokens (settings.read_stats)
+    _append_stats(entry)
 
 
 def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit: bool) -> None:
@@ -302,7 +305,7 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
                     model = original.get("model") if isinstance(original.get("model"), str) else None
                     threading.Thread(target=_measure_exact, daemon=True, args=(
                         upstream, self.path, api_kind(path_only), model or (tracker.model if tracker else None),
-                        original, res.body, headers, verbose)).start()
+                        original, res.body, headers, verbose, usage)).start()
             if complete:
                 try:
                     self.wfile.write(b"0\r\n\r\n")

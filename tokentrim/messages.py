@@ -168,7 +168,8 @@ def describe_images(body: dict) -> dict:
 
 
 def count_request_tokens(body: dict) -> int:
-    parts = [body.get(k) for k in ("system", "messages", "input", "instructions",
+    # Everything the model reads as input, including tool definitions (in Claude Code ~10k tokens).
+    parts = [body.get(k) for k in ("system", "messages", "input", "instructions", "tools",
                                    "contents", "systemInstruction", "system_instruction") if body.get(k)]
     stripped, image_tokens = _without_images(parts)
     return estimate_tokens(json.dumps(stripped, ensure_ascii=False)) + image_tokens
