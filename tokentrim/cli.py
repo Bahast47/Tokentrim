@@ -170,6 +170,18 @@ def cmd_mcp_server(args) -> int:
     return serve_mcp(tools)
 
 
+def cmd_setup(args) -> int:
+    from .agents import setup
+    agents = [a.strip() for a in args.agents.split(",") if a.strip()]
+    bad = [a for a in agents if a not in ("claude", "opencode")]
+    if bad or not agents:
+        sys.stderr.write("tokentrim: --agents must be a comma-separated list of: claude, opencode\n")
+        return 2
+    lines = setup(agents, dry_run=args.dry_run)
+    print("\n".join(lines))
+    return 1 if any("FAILED" in line for line in lines) else 0
+
+
 def cmd_ui(args) -> int:
     from .ui import serve
     try:
@@ -279,6 +291,11 @@ def main(argv=None) -> int:
     sp.add_argument("--tools", default="show,stats",
                     help="which tools to offer (default: show,stats). Each tool adds its description to every request")
     sp.set_defaults(func=cmd_mcp_server)
+
+    sp = sub.add_parser("setup", help="add TokenTrim's MCP server to Claude Code and OpenCode (run once after install)")
+    sp.add_argument("--agents", default="claude,opencode", help="which agents (default: claude,opencode)")
+    sp.add_argument("--dry-run", action="store_true", help="only print what would change")
+    sp.set_defaults(func=cmd_setup)
 
     sp = sub.add_parser("show", help="print a full tool output that TokenTrim shortened (ID from the note)")
     sp.add_argument("id")

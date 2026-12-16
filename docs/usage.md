@@ -20,7 +20,15 @@ cd Tokentrim
 python3 -m pip install --user .             # or inside a virtualenv: pip install .
 python3 -m pip install --user tiktoken      # optional: exact OpenAI counts, better estimates
 tokentrim --version
+tokentrim setup                             # add TokenTrim's MCP server to Claude Code / OpenCode
 ```
+
+`tokentrim setup` registers `tokentrim mcp-server` (see [below](#tokentrims-own-mcp-server)) in every
+agent it finds: Claude Code via `claude mcp add -s user`, OpenCode in `~/.config/opencode/opencode.json`
+(a backup is saved as `opencode.json.bak-tokentrim`). It writes the full path to `tokentrim`, because
+agents may start MCP servers with a different PATH than your terminal. Running it again changes nothing.
+`--dry-run` shows what it would do; `--agents claude` or `--agents opencode` limits it to one agent.
+pip itself cannot run setup steps during install, so this is a separate command.
 
 To update later: `git pull` and run the same install command again. Developers who want
 `pip install -e .` (edits take effect without reinstalling) need pip ≥ 21.3; older pip, such as
@@ -50,6 +58,7 @@ cd Tokentrim
 python -m pip install --user .
 python -m pip install --user tiktoken   # optional
 tokentrim --version                      # if not found: python -m tokentrim --version
+tokentrim setup                          # MCP server for Claude Code / OpenCode (python -m tokentrim setup)
 ```
 
 `--user` puts `tokentrim.exe` in `%APPDATA%\Python\Python3X\Scripts`. To add it to your PATH for good
@@ -130,6 +139,8 @@ tokentrim count somefile.log
 `tokentrim mcp-server` makes TokenTrim show up in the agent's MCP list with two tools:
 `tokentrim_show` (get back the full text of a cut output, for agents without a shell) and
 `tokentrim_stats` (the numbers from `tokentrim stats`). `--tools show` offers only the first.
+
+`tokentrim setup` adds it for you. To do it by hand:
 
 ```sh
 claude mcp add tokentrim -- tokentrim mcp-server          # Claude Code
