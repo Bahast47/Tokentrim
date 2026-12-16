@@ -491,7 +491,10 @@ function renderUsage() {
       row("Output", u.output, costOut, "output price"),
     ] : [`<tr><td colspan="3" class="muted">The API did not report usage for these requests
       (OpenAI streaming only reports it with <code>stream_options.include_usage</code>).</td></tr>`]).join("")
-    + `<tr class="total"><td>Removed by TokenTrim before sending</td><td class="num">${fmt(s.saved)}</td><td class="num">−${usd(s.saved * effective)}</td></tr>`;
+    + `<tr class="total"><td>Removed by TokenTrim before sending <span class="muted">(estimated)</span></td><td class="num">${fmt(s.saved)}</td><td class="num">−${usd(s.saved * effective)}</td></tr>`
+    + (s.exact && s.exact.requests ? `<tr class="total"><td>Removed, exact count <span class="muted">(${fmt(s.exact.requests)} requests,
+        ${Object.keys(s.exact.methods).join(", ")}; ${s.exact.percent.toFixed(1)}%)</span></td>
+        <td class="num">${fmt(s.exact.saved)}</td><td class="num">−${usd(s.exact.saved * effective)}</td></tr>` : "");
 }
 
 async function init() {

@@ -38,6 +38,7 @@ tokentrim ui                                         # opens http://127.0.0.1:87
 tokentrim proxy --upstream anthropic --port 8770    # uses the settings saved in the UI
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8770     # then start your agent
 tokentrim stats                                      # savings + real usage reported by the API
+tokentrim proxy --exact-count                       # + exact savings, counted after each response (see below)
 
 # Other providers: a short name or any base URL. The proxy prints how to point your agent at it.
 tokentrim proxy --upstream openai --port 8771       # export OPENAI_BASE_URL=http://127.0.0.1:8771/v1
@@ -63,6 +64,24 @@ make 2>&1 | tokentrim trim -l aggressive
 tokentrim messages request.json > trimmed.json
 tokentrim count somefile.log
 ```
+
+### Exact token counts
+
+By default the savings are estimated (~3.6 characters per token, or tiktoken `cl100k` when installed). The
+tokens your provider actually billed are always exact: the proxy reads them from each response.
+`--exact-count` makes the savings exact too. After each response has been sent (so your agent does not
+wait), the original and the trimmed request are both counted:
+
+| Provider | How | Cost |
+|---|---|---|
+| Anthropic | `POST /v1/messages/count_tokens` with your own key (Claude's tokenizer is not public) | free, own rate limit |
+| Gemini | `:countTokens` with your own key | free |
+| OpenAI (GPT-4o, 4.1, 5, o-series) | locally with tiktoken `o200k_base` (`pip install tiktoken`) | none |
+| others (Ollama, LM Studio, ...) | not counted; the estimate is shown | none |
+
+`tokentrim stats` and the UI show the exact numbers next to the estimate. Trimming itself still uses the
+fast local counter, so turning this on never changes what is cut or breaks prompt caching. A failed count
+(rate limit, unusual auth) is skipped; add `-v` to see why.
 
 ### Security
 

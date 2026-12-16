@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import Config
 from .messages import api_kind, trim_request
-from . import security, settings
+from . import exact, security, settings
 from .settings import LiveConfig
 from .usage import UsageTracker
 
@@ -44,6 +44,33 @@ MAX_REQUEST_BODY = 100 * 1024 * 1024  # far above any provider's own request lim
 
 _lock = threading.Lock()
 _totals = {"requests": 0, "before": 0, "after": 0}
+
+
+def _append_stats(entry: dict) -> None:
+    try:
+        security.private_dir(os.path.dirname(settings.STATS_FILE))
+        with _lock, security.open_private(settings.STATS_FILE, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError:
+        pass
+
+
+def _measure_exact(upstream: str, path: str, api, model, original: dict, trimmed: dict, headers: dict,
+                   verbose: bool) -> None:
+    """Runs in a background thread after the response was sent: exact before/after counts."""
+    try:
+        m = exact.measure(upstream, path, api, model, original, trimmed, headers)
+    except Exception as e:  # count endpoint down, rate limited, auth type not accepted, ...
+        if verbose:
+            sys.stderr.write(f"[tokentrim] exact count failed ({e!r})\n")
+        return
+    if m is None:
+        return
+    saved = m["before"] - m["after"]
+    pct = 100.0 * saved / m["before"] if m["before"] else 0.0
+    sys.stderr.write(f"[tokentrim] exact ({m['method']}): {m['before']:,} -> {m['after']:,} tokens "
+                     f"(-{saved:,}, {pct:.1f}%)\n")
+    _append_stats({"t": time.time(), "kind": "exact", "path": path.split("?", 1)[0], "model": model, **m})
 
 
 def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit: bool) -> None:
@@ -74,12 +101,7 @@ def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit
         entry["model"] = model
     if cache_hit:
         entry["local_cache_hit"] = True
-    try:
-        security.private_dir(os.path.dirname(settings.STATS_FILE))
-        with security.open_private(settings.STATS_FILE, "a") as f:
-            f.write(json.dumps(entry) + "\n")
-    except OSError:
-        pass
+    _append_stats(entry)
 
 
 class ResponseCache:
@@ -110,7 +132,7 @@ class ResponseCache:
 
 
 def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = False,
-                 cache: "ResponseCache | None" = None, local_only: bool = True):
+                 cache: "ResponseCache | None" = None, local_only: bool = True, exact_count: bool = False):
     """cfg is a fixed Config, or a LiveConfig that follows the settings saved from the UI.
     local_only: only answer requests addressed to localhost (see security.check_request)."""
     upstream = upstream.rstrip("/")
@@ -177,9 +199,11 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             match = _TRIM_PATHS.search(path_only) if method == "POST" else None
             is_llm_call = bool(match) and not (match.group(1) or match.group(2))
             res = None
+            original = None
             if body and match and not self.headers.get("Content-Encoding"):
                 try:
-                    res = trim_request(json.loads(body), current(), api_kind(path_only))
+                    original = json.loads(body)
+                    res = trim_request(original, current(), api_kind(path_only))
                     body = json.dumps(res.body, ensure_ascii=False).encode("utf-8")
                 except Exception as e:  # never break the agent: fall back to original body
                     res = None
@@ -251,6 +275,11 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             if is_llm_call:
                 usage = tracker.finish() if tracker else None
                 _record(path_only, res, usage, tracker.model if tracker else None, cache_hit=False)
+                if exact_count and complete and status == 200 and res is not None and isinstance(original, dict):
+                    model = original.get("model") if isinstance(original.get("model"), str) else None
+                    threading.Thread(target=_measure_exact, daemon=True, args=(
+                        upstream, self.path, api_kind(path_only), model or (tracker.model if tracker else None),
+                        original, res.body, headers, verbose)).start()
             if complete:
                 try:
                     self.wfile.write(b"0\r\n\r\n")
@@ -262,13 +291,15 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
 
 
 def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127.0.0.1",
-          verbose: bool = False, cache_dir: "str | None" = None, allow_remote: bool = False) -> None:
+          verbose: bool = False, cache_dir: "str | None" = None, allow_remote: bool = False,
+          exact_count: bool = False) -> None:
     problem = security.check_bind(host, allow_remote)
     if problem:
         raise ValueError(problem)
     cache = ResponseCache(cache_dir) if cache_dir else None
     local_only = security.is_loopback(host)
-    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose, cache, local_only))
+    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose, cache, local_only,
+                                                                exact_count))
     server.daemon_threads = True
     mode = "saved UI settings (live)" if isinstance(cfg, LiveConfig) else f"level={cfg.level}"
     sys.stderr.write(f"[tokentrim] {mode}  http://{host}:{port} -> {upstream}\n")
@@ -278,6 +309,10 @@ def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127
     if upstream.startswith("http://") and not security.is_loopback(urlsplit(upstream).hostname or ""):
         sys.stderr.write(f"[tokentrim] WARNING: upstream {upstream} is plain HTTP; API keys and prompts "
                          "travel unencrypted. Use https:// for anything not on this machine.\n")
+    if exact_count:
+        sys.stderr.write("[tokentrim] exact counts ON: after each response, the original and trimmed request "
+                         "are counted (Anthropic/Gemini count endpoints with your key, free; OpenAI with "
+                         "tiktoken o200k)\n")
     if cache:
         sys.stderr.write(f"[tokentrim] local response cache ON ({cache.dir}): identical requests are "
                          "answered from disk. Use for benchmarks/tests only.\n")

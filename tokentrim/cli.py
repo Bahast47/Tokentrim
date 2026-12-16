@@ -124,7 +124,7 @@ def cmd_proxy(args) -> int:
     if hint:
         sys.stderr.write(f"[tokentrim] point your agent at the proxy: {hint}\n")
     serve(upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache,
-          allow_remote=args.allow_remote)
+          allow_remote=args.allow_remote, exact_count=args.exact_count)
     return 0
 
 
@@ -178,6 +178,12 @@ def cmd_stats(args) -> int:
         return 0
     print(f"requests: {s['requests']:,}\n\nTrimming (estimated):\n  input tokens before: ~{s['before']:,}\n"
           f"  input tokens after:  ~{s['after']:,}\n  saved: ~{s['saved']:,} ({s['percent']:.1f}%)")
+    e = s["exact"]
+    if e["requests"]:
+        methods = ", ".join(f"{m} ×{n:,}" for m, n in e["methods"].items())
+        print(f"\nTrimming (exact, {e['requests']:,} requests: {methods}):\n"
+              f"  input tokens before: {e['before']:,}\n  input tokens after:  {e['after']:,}\n"
+              f"  saved: {e['saved']:,} ({e['percent']:.1f}%)")
     if s["requests_with_usage"]:
         u = s["usage"]
         print(f"\nReal usage reported by the API ({s['requests_with_usage']:,} requests):\n"
@@ -233,6 +239,9 @@ def main(argv=None) -> int:
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--allow-remote", action="store_true",
                     help="allow --host to be a network address (no login: anyone who can reach it can use it)")
+    sp.add_argument("--exact-count", action="store_true",
+                    help="measure exact savings after each response: Anthropic/Gemini free count endpoints "
+                         "(with your key), OpenAI via tiktoken o200k")
     sp.add_argument("--keep-days", type=float, default=14, help="delete saved originals older than this (default 14)")
     sp.add_argument("-v", "--verbose", action="store_true")
     sp.add_argument("--reply-style", choices=["off", "terse"],
