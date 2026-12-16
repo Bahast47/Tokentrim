@@ -63,7 +63,10 @@
   .compare .fill { height: 100%; background: var(--accent); border-radius: 6px; transition: width .3s; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 7px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
-  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 110px; }
+  th { padding: 6px 4px; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted);
+       text-transform: uppercase; letter-spacing: .04em; cursor: help; }
+  th.num { text-align: right; }
+  td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 110px; }
   td.barcell { width: 40%; }
   .mini { height: 8px; background: var(--good); border-radius: 4px; min-width: 2px; transition: width .3s; }
   tr.off td { color: var(--muted); opacity: .6; }
@@ -411,7 +414,12 @@ function render(d, text) {
   rows.push(`<tr class="total"><td>Total <span class="muted">(${on} of ${d.steps.length} settings on)</span></td>
     <td class="barcell"><div class="mini" style="width:${totalW}%"></div></td>
     <td class="num">−${fmt(d.saved)}</td><td class="num">${d.percent.toFixed(1)}%</td></tr>`);
-  $("#breakdown").innerHTML = rows.join("");
+  const head = `<thead><tr>
+    <th title="The trimming rule">Setting</th>
+    <th title="Bar length = share of the original input this setting removes">Savings</th>
+    <th class="num" title="Estimated tokens this setting removes from the input">Tokens saved</th>
+    <th class="num" title="Tokens saved as a share of the original input">% of input</th></tr></thead>`;
+  $("#breakdown").innerHTML = head + "<tbody>" + rows.join("") + "</tbody>";
 
   if (text !== undefined) {
     $("#prevBefore").textContent = visible(d.input_preview || text);
