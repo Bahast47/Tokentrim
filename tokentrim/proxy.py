@@ -46,6 +46,15 @@ _lock = threading.Lock()
 _totals = {"requests": 0, "before": 0, "after": 0}
 
 
+def _change(saved: int, before: int) -> str:
+    """'-1,234 tokens, -12.3%' when tokens were saved, '+163 tokens, +1.0%' when the request grew."""
+    if saved == 0:
+        return "0 tokens, 0.0%"
+    pct = 100.0 * abs(saved) / before if before else 0.0
+    sign = "-" if saved >= 0 else "+"
+    return f"{sign}{abs(saved):,} tokens, {sign}{pct:.1f}%"
+
+
 def _append_stats(entry: dict) -> None:
     try:
         security.private_dir(os.path.dirname(settings.STATS_FILE))
@@ -66,10 +75,8 @@ def _measure_exact(upstream: str, path: str, api, model, original: dict, trimmed
         return
     if m is None:
         return
-    saved = m["before"] - m["after"]
-    pct = 100.0 * saved / m["before"] if m["before"] else 0.0
     sys.stderr.write(f"[tokentrim] exact ({m['method']}): {m['before']:,} -> {m['after']:,} tokens "
-                     f"(-{saved:,}, {pct:.1f}%)\n")
+                     f"({_change(m['before'] - m['after'], m['before'])})\n")
     _append_stats({"t": time.time(), "kind": "exact", "path": path.split("?", 1)[0], "model": model, **m})
 
 
@@ -82,10 +89,9 @@ def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit
         _totals["after"] += after
         tot = dict(_totals)
     saved_all = tot["before"] - tot["after"]
-    pct_all = 100.0 * saved_all / tot["before"] if tot["before"] else 0.0
     line = f"[tokentrim] {path}"
     if res:
-        line += (f"  ~{before:,} -> ~{after:,} tokens (-{res.percent:.1f}%, {res.tool_results_trimmed} trimmed, "
+        line += (f"  ~{before:,} -> ~{after:,} tokens ({_change(before - after, before)}, {res.tool_results_trimmed} trimmed, "
                  f"{res.duplicates_removed} dupes, {res.diffs_applied} diffs, {res.images_shrunk} images, "
                  f"{res.narration_removed} narration)")
     if cache_hit:
@@ -93,7 +99,7 @@ def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit
     elif usage:
         line += (f"  | API: in {usage['input']:,} + cache read {usage['cache_read']:,} + "
                  f"cache write {usage['cache_write']:,}, out {usage['output']:,}")
-    sys.stderr.write(line + f"  | session: -{saved_all:,} ({pct_all:.1f}%)\n")
+    sys.stderr.write(line + f"  | session: {_change(saved_all, tot['before'])}\n")
     entry = {"t": time.time(), "path": path, "before": before, "after": after}
     if usage:
         entry["usage"] = usage
@@ -145,8 +151,20 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             if verbose:
                 super().log_message(fmt, *args)
 
+        def handle(self):
+            try:
+                super().handle()
+            except (ConnectionResetError, BrokenPipeError):
+                pass  # the client closed an idle keep-alive connection: normal, not an error
+
         def do_GET(self):
             self._forward("GET")
+
+        def do_HEAD(self):  # e.g. Claude Code's connectivity check (HEAD /api/hello)
+            self._forward("HEAD")
+
+        def do_PATCH(self):
+            self._forward("PATCH")
 
         def do_POST(self):
             self._forward("POST")
@@ -238,6 +256,11 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             self.send_response(status)
             for k, v in out_headers:
                 self.send_header(k, v)
+            if method == "HEAD":  # headers only, no body
+                self.send_header("Content-Length", resp.headers.get("Content-Length", "0"))
+                self.end_headers()
+                resp.close()
+                return
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
 

@@ -53,7 +53,7 @@ tokentrim proxy --cache ./replay-cache
 # Tool results are trimmed at the source (works in desktop apps too, no API address needed).
 tokentrim mcp -- npx -y @modelcontextprotocol/server-github
 
-# Shorter answers (off by default): ~100-token instruction added to the system prompt
+# Shorter answers (off by default): instruction added to the system prompt (163 tokens, counted with Anthropic count_tokens; mostly served from the prompt cache)
 tokentrim proxy --reply-style terse
 
 # 2. Wrap noisy commands (useful in agent instructions / AGENTS.md)

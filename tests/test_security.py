@@ -131,6 +131,12 @@ class _Upstream(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_HEAD(self):
+        _Upstream.hits += 1
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
         _Upstream.hits += 1
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -188,6 +194,24 @@ class Servers(unittest.TestCase):
         st, _ = self.req(self.px, "POST", "http://other.example/v1/messages", {"Host": "localhost"})
         self.assertEqual(st, 403)
         self.assertEqual(_Upstream.hits, n)  # nothing reached the API
+
+    def test_proxy_forwards_head(self):  # Claude Code's connectivity check
+        n = _Upstream.hits
+        c = http.client.HTTPConnection("127.0.0.1", self.px.server_port, timeout=10)
+        c.request("HEAD", "/api/hello")
+        r = c.getresponse()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.read(), b"")
+        c.request("HEAD", "/api/hello")  # keep-alive still usable after a HEAD
+        self.assertEqual(c.getresponse().status, 200)
+        c.close()
+        self.assertEqual(_Upstream.hits, n + 2)
+
+    def test_change_format(self):
+        from tokentrim.proxy import _change
+        self.assertEqual(_change(100, 1000), "-100 tokens, -10.0%")
+        self.assertEqual(_change(-163, 16095), "+163 tokens, +1.0%")
+        self.assertEqual(_change(0, 0), "0 tokens, 0.0%")
 
     def test_proxy_rejects_huge_or_bad_length(self):
         c = http.client.HTTPConnection("127.0.0.1", self.px.server_port, timeout=10)
