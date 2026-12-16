@@ -470,7 +470,7 @@ def apply_reply_style(body: dict, style: str, api: "str | None" = None) -> bool:
 
 def trim_request(body: dict, cfg: "Config | None" = None, api: "str | None" = None) -> TrimResult:
     cfg = cfg or Config.from_level("balanced")
-    if not can_recover(body):
+    if not cfg.keep_originals or not can_recover(body):  # nowhere to get cut text back from
         cfg = without_recoverable_cuts(cfg)
     body = copy.deepcopy(body)
     before = count_request_tokens(body)

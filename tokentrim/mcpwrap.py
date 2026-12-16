@@ -55,7 +55,11 @@ class Wrapper:
         self.shows = 0
 
     def cfg(self) -> Config:
-        return self.cfg_source.get() if hasattr(self.cfg_source, "get") else self.cfg_source
+        cfg = self.cfg_source.get() if hasattr(self.cfg_source, "get") else self.cfg_source
+        if not cfg.keep_originals:  # cut text could not be fetched back: only keep the size cap
+            from .messages import without_recoverable_cuts
+            cfg = without_recoverable_cuts(cfg)
+        return cfg
 
     # client -> server. Returns the line to forward, or None when the wrapper answered it itself.
     def note_request(self, line: str, reply=None) -> "str | None":

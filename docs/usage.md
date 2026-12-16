@@ -64,6 +64,17 @@ tokentrim messages request.json > trimmed.json
 tokentrim count somefile.log
 ```
 
+### Security
+
+TokenTrim runs on your machine and has no login, so it is locked down to this machine:
+
+- **Localhost only.** The proxy and the UI listen on `127.0.0.1`. Any other `--host` is refused unless you also pass `--allow-remote`. Even then it prints a warning: anyone who can reach that address can use it. With `ollama`/`lmstudio` that means free use of your model.
+- **No DNS rebinding, no cross-site requests.** Requests whose `Host` header is not `localhost`, `127.x.x.x` or `::1` get a 403. So do requests a browser sends for another website (`Origin` header not localhost). A malicious web page can't send requests through the proxy, read your stats or change your settings. The UI also sends `X-Frame-Options: DENY`, `nosniff` and `no-referrer`.
+- **API keys are never stored.** The proxy forwards your client's `Authorization` / `x-api-key` headers to the provider and keeps nothing. Cloud providers are reached over HTTPS with certificate checks. A plain `http://` upstream that isn't on this machine prints a warning.
+- **Private files.** `~/.tokentrim` (settings, stats, saved originals) and `--cache` directories are owner-only (dirs `0700`, files `0600`). Files left world-readable by older versions are fixed when the proxy, `mcp`, `trim` or `run` starts.
+- **Saved originals can contain secrets** that a tool printed, such as `.env` files or tokens. They are deleted after `--keep-days` (default 14). To never write them, use `--no-originals` (or `TOKENTRIM_NO_ORIGINALS=1`) on `proxy`, `mcp`, `trim` and `run`. The rules that rely on `tokentrim show` are then skipped, so nothing is cut that can't be fetched back. The size cap still applies, and you can disable it with `-m 0` or in the UI.
+- **Limits.** Request bodies over 100 MB are refused (413). Only paths starting with `/` are forwarded, so the proxy can't be used as an open proxy to other hosts.
+
 ### Supported providers
 
 | API format | Providers | Short names |

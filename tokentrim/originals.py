@@ -21,6 +21,8 @@ import os
 import re
 import time
 
+from . import security
+
 HEADER = "[tokentrim original "
 _ID_RE = re.compile(r"^[0-9a-f]{12}$")
 _dir: "str | None" = None
@@ -28,7 +30,7 @@ _dir: "str | None" = None
 
 def enable(directory: str) -> None:
     global _dir
-    os.makedirs(directory, exist_ok=True)
+    security.private_dir(directory)
     _dir = directory
 
 
@@ -53,10 +55,7 @@ def save(text: str) -> "str | None":
     path = os.path.join(_dir, oid + ".txt")
     if not os.path.exists(path):
         try:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8", errors="replace") as f:
-                f.write(text)
-            os.replace(tmp, path)
+            security.write_private(path, text)  # may contain secrets from tool output: owner-only
         except OSError:
             return None
     return oid

@@ -20,16 +20,27 @@ def _read(path):
         return f.read()
 
 
-def _enable_originals() -> str:
-    from . import originals
+def _no_originals(args) -> bool:
+    return bool(getattr(args, "no_originals", False)) or os.environ.get("TOKENTRIM_NO_ORIGINALS", "") not in ("", "0")
+
+
+def _enable_originals(args=None) -> "str | None":
+    """Turn on saving cut text to ~/.tokentrim/originals (owner-only), unless the user opted out."""
+    from . import originals, security
     from .settings import HOME
+    security.private_dir(HOME)
+    security.harden_tree(HOME)  # data from older versions was world-readable
+    if args is not None and _no_originals(args):
+        originals.disable()
+        return None
     directory = os.path.join(HOME, "originals")
     originals.enable(directory)
     return directory
 
 
 def _cfg(args) -> Config:
-    return Config.from_level(args.level, max_tool_tokens=getattr(args, "max_tokens", None))
+    return Config.from_level(args.level, max_tool_tokens=getattr(args, "max_tokens", None),
+                             keep_originals=not _no_originals(args))
 
 
 def _report(before: int, after: int) -> None:
@@ -38,7 +49,7 @@ def _report(before: int, after: int) -> None:
 
 
 def cmd_trim(args) -> int:
-    _enable_originals()
+    _enable_originals(args)
     text = _read(args.file)
     out = trim_text(text, _cfg(args))
     sys.stdout.write(out + ("\n" if out and not out.endswith("\n") else ""))
@@ -52,7 +63,7 @@ def cmd_run(args) -> int:
         sys.stderr.write("usage: tokentrim run -- <command> [args...]\n")
         return 2
     cmd = args.command[1:] if args.command[0] == "--" else args.command
-    _enable_originals()
+    _enable_originals(args)
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = proc.stdout.decode("utf-8", errors="replace")
     out = trim_text(text, _cfg(args))
@@ -85,6 +96,8 @@ def cmd_proxy(args) -> int:
     from .proxy import serve
     from .settings import LiveConfig
     extra = {"reply_style": args.reply_style} if args.reply_style else {}
+    if _no_originals(args):
+        extra["keep_originals"] = False
     if args.level is None and args.max_tokens is None:
         cfg = LiveConfig(Config.from_level("balanced"), **extra)  # follows settings saved in `tokentrim ui`
     else:
@@ -95,14 +108,23 @@ def cmd_proxy(args) -> int:
     except ValueError as e:
         sys.stderr.write(f"tokentrim: {e}\n")
         return 2
-    from . import originals
-    removed = originals.prune(_enable_originals())
-    if removed:
-        sys.stderr.write(f"[tokentrim] removed {removed} saved originals older than 14 days\n")
+    from . import originals, security
+    problem = security.check_bind(args.host, args.allow_remote)
+    if problem:
+        sys.stderr.write(f"tokentrim: {problem}\n")
+        return 2
+    directory = _enable_originals(args)
+    if directory:
+        removed = originals.prune(directory, args.keep_days)
+        if removed:
+            sys.stderr.write(f"[tokentrim] removed {removed} saved originals older than {args.keep_days:g} days\n")
+    else:
+        sys.stderr.write("[tokentrim] originals off: nothing is written to disk; only the size cap cuts text\n")
     hint = client_hint(args.upstream, args.port)
     if hint:
         sys.stderr.write(f"[tokentrim] point your agent at the proxy: {hint}\n")
-    serve(upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache)
+    serve(upstream, args.port, cfg, host=args.host, verbose=args.verbose, cache_dir=args.cache,
+          allow_remote=args.allow_remote)
     return 0
 
 
@@ -129,17 +151,22 @@ def cmd_mcp(args) -> int:
     if not command:
         sys.stderr.write("usage: tokentrim mcp [-l LEVEL] -- <mcp server command> [args...]\n")
         return 2
-    _enable_originals()
+    _enable_originals(args)
+    extra = {"keep_originals": False} if _no_originals(args) else {}
     if args.level is None and args.max_tokens is None:
-        cfg = LiveConfig(Config.from_level("balanced"))  # follows settings saved in `tokentrim ui`
+        cfg = LiveConfig(Config.from_level("balanced"), **extra)  # follows settings saved in `tokentrim ui`
     else:
-        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens)
+        cfg = Config.from_level(args.level or "balanced", max_tool_tokens=args.max_tokens, **extra)
     return Wrapper(command, cfg).run()
 
 
 def cmd_ui(args) -> int:
     from .ui import serve
-    serve(args.port, args.host, open_browser=not args.no_browser)
+    try:
+        serve(args.port, args.host, open_browser=not args.no_browser, allow_remote=args.allow_remote)
+    except ValueError as e:
+        sys.stderr.write(f"tokentrim: {e}\n")
+        return 2
     return 0
 
 
@@ -174,6 +201,9 @@ def main(argv=None) -> int:
                                 "(default: settings saved in `tokentrim ui`, else balanced)"))
         sp.add_argument("-m", "--max-tokens", type=int, help="cap per tool output (overrides level default)")
         sp.add_argument("-q", "--quiet", action="store_true", help="no stats on stderr")
+        sp.add_argument("--no-originals", action="store_true",
+                        help="never save cut output to disk (also: TOKENTRIM_NO_ORIGINALS=1). "
+                             "Lossy rules that need it are skipped; only the size cap still cuts")
 
     sp = sub.add_parser("trim", help="trim text from a file or stdin (e.g. `make 2>&1 | tokentrim trim`)")
     sp.add_argument("file", nargs="?")
@@ -201,6 +231,9 @@ def main(argv=None) -> int:
                          "together, ollama, lmstudio) or any base URL (default: anthropic)")
     sp.add_argument("--port", type=int, default=8770)
     sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--allow-remote", action="store_true",
+                    help="allow --host to be a network address (no login: anyone who can reach it can use it)")
+    sp.add_argument("--keep-days", type=float, default=14, help="delete saved originals older than this (default 14)")
     sp.add_argument("-v", "--verbose", action="store_true")
     sp.add_argument("--reply-style", choices=["off", "terse"],
                     help="terse: ask the model for short answers (a short instruction added to the system prompt)")
@@ -224,6 +257,7 @@ def main(argv=None) -> int:
     sp = sub.add_parser("ui", help="open the settings & savings overview in your browser")
     sp.add_argument("--port", type=int, default=8790)
     sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--allow-remote", action="store_true", help="allow --host to be a network address")
     sp.add_argument("--no-browser", action="store_true")
     sp.set_defaults(func=cmd_ui)
 

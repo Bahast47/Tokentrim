@@ -11,7 +11,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import settings
+from . import security, settings
 from .analyze import FEATURES, analyze
 from .help import feature_help
 from .images import have_pillow
@@ -34,6 +34,10 @@ class UIHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
 
@@ -49,8 +53,16 @@ class UIHandler(BaseHTTPRequestHandler):
             raise ValueError("input too large (max 30 MB)")
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def _refused(self) -> bool:
+        problem = security.check_request(self.headers, getattr(self.server, "local_only", True))
+        if problem:
+            self._json({"error": problem}, 403)
+        return bool(problem)
+
     # -- routes ---------------------------------------------------------------
     def do_GET(self):
+        if self._refused():
+            return
         path = self.path.split("?", 1)[0]
         if path == "/":
             with open(_HTML_PATH, "rb") as f:
@@ -78,6 +90,8 @@ class UIHandler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if self._refused():
+            return
         path = self.path.split("?", 1)[0]
         try:
             data = self._read_json()
@@ -94,14 +108,19 @@ class UIHandler(BaseHTTPRequestHandler):
             self._json({"error": str(e)}, 400)
 
 
-def make_server(port: int = 8790, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def make_server(port: int = 8790, host: str = "127.0.0.1", allow_remote: bool = False) -> ThreadingHTTPServer:
+    problem = security.check_bind(host, allow_remote)
+    if problem:
+        raise ValueError(problem)
     server = ThreadingHTTPServer((host, port), UIHandler)
     server.daemon_threads = True
+    server.local_only = security.is_loopback(host)
     return server
 
 
-def serve(port: int = 8790, host: str = "127.0.0.1", open_browser: bool = True) -> None:
-    server = make_server(port, host)
+def serve(port: int = 8790, host: str = "127.0.0.1", open_browser: bool = True,
+          allow_remote: bool = False) -> None:
+    server = make_server(port, host, allow_remote)
     threading.Thread(target=feature_help, daemon=True).start()  # prepare help examples in the background
     url = f"http://{host}:{server.server_port}"
     sys.stderr.write(f"[tokentrim] UI running at {url}  (Ctrl+C to stop)\n")

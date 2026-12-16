@@ -24,11 +24,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import Config
 from .messages import api_kind, trim_request
-from . import settings
+from . import security, settings
 from .settings import LiveConfig
 from .usage import UsageTracker
 
@@ -39,6 +40,7 @@ _TRIM_PATHS = re.compile(r"(?:/(?:messages|chat/completions|responses|api/chat)(
 _HOP = {"host", "content-length", "connection", "keep-alive", "proxy-connection",
         "transfer-encoding", "te", "trailer", "upgrade", "accept-encoding"}
 MAX_CACHE_BODY = 50 * 1024 * 1024
+MAX_REQUEST_BODY = 100 * 1024 * 1024  # far above any provider's own request limit
 
 _lock = threading.Lock()
 _totals = {"requests": 0, "before": 0, "after": 0}
@@ -73,8 +75,8 @@ def _record(path: str, res, usage: "dict | None", model: "str | None", cache_hit
     if cache_hit:
         entry["local_cache_hit"] = True
     try:
-        os.makedirs(os.path.dirname(settings.STATS_FILE), exist_ok=True)
-        with open(settings.STATS_FILE, "a") as f:
+        security.private_dir(os.path.dirname(settings.STATS_FILE))
+        with security.open_private(settings.STATS_FILE, "a") as f:
             f.write(json.dumps(entry) + "\n")
     except OSError:
         pass
@@ -84,8 +86,7 @@ class ResponseCache:
     """Stores complete upstream responses on disk, keyed by the (trimmed) request."""
 
     def __init__(self, directory: str):
-        self.dir = os.path.expanduser(directory)
-        os.makedirs(self.dir, exist_ok=True)
+        self.dir = security.private_dir(os.path.expanduser(directory))
 
     @staticmethod
     def key(method: str, path: str, body: bytes) -> str:
@@ -104,15 +105,14 @@ class ResponseCache:
             return None
 
     def put(self, key: str, status: int, headers: "list[tuple[str, str]]", body: bytes) -> None:
-        tmp = self._file(key) + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"status": status, "headers": headers, "body": base64.b64encode(body).decode()}, f)
-        os.replace(tmp, self._file(key))
+        security.write_private(self._file(key), json.dumps(
+            {"status": status, "headers": headers, "body": base64.b64encode(body).decode()}))
 
 
 def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = False,
-                 cache: "ResponseCache | None" = None):
-    """cfg is a fixed Config, or a LiveConfig that follows the settings saved from the UI."""
+                 cache: "ResponseCache | None" = None, local_only: bool = True):
+    """cfg is a fixed Config, or a LiveConfig that follows the settings saved from the UI.
+    local_only: only answer requests addressed to localhost (see security.check_request)."""
     upstream = upstream.rstrip("/")
     current = cfg.get if isinstance(cfg, LiveConfig) else (lambda: cfg)
 
@@ -143,8 +143,34 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
             self.end_headers()
             self.wfile.write(entry["body"])
 
+        def _error(self, status: int, message: str) -> None:
+            msg = json.dumps({"error": {"type": "tokentrim_proxy_error", "message": message}}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(msg)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(msg)
+            self.close_connection = True
+
         def _forward(self, method: str) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
+            problem = security.check_request(self.headers, local_only)
+            if problem is None and not self.path.startswith("/"):
+                problem = "only paths like /v1/messages are forwarded"
+            if problem:
+                sys.stderr.write(f"[tokentrim] refused {method} {self.path[:200]!r}: {problem}\n")
+                self._error(403, problem)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:
+                    raise ValueError
+            except ValueError:
+                self._error(400, "bad Content-Length")
+                return
+            if length > MAX_REQUEST_BODY:
+                self._error(413, f"request body too large (max {MAX_REQUEST_BODY // (1024 * 1024)} MB)")
+                return
             body = self.rfile.read(length) if length else None
 
             path_only = self.path.split("?", 1)[0]
@@ -236,12 +262,22 @@ def make_handler(upstream: str, cfg: "Config | LiveConfig", verbose: bool = Fals
 
 
 def serve(upstream: str, port: int, cfg: "Config | LiveConfig", host: str = "127.0.0.1",
-          verbose: bool = False, cache_dir: "str | None" = None) -> None:
+          verbose: bool = False, cache_dir: "str | None" = None, allow_remote: bool = False) -> None:
+    problem = security.check_bind(host, allow_remote)
+    if problem:
+        raise ValueError(problem)
     cache = ResponseCache(cache_dir) if cache_dir else None
-    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose, cache))
+    local_only = security.is_loopback(host)
+    server = ThreadingHTTPServer((host, port), make_handler(upstream, cfg, verbose, cache, local_only))
     server.daemon_threads = True
     mode = "saved UI settings (live)" if isinstance(cfg, LiveConfig) else f"level={cfg.level}"
     sys.stderr.write(f"[tokentrim] {mode}  http://{host}:{port} -> {upstream}\n")
+    if not local_only:
+        sys.stderr.write(f"[tokentrim] WARNING: listening on {host}, not localhost. There is no login: anyone "
+                         "who can reach this address can send requests through it.\n")
+    if upstream.startswith("http://") and not security.is_loopback(urlsplit(upstream).hostname or ""):
+        sys.stderr.write(f"[tokentrim] WARNING: upstream {upstream} is plain HTTP; API keys and prompts "
+                         "travel unencrypted. Use https:// for anything not on this machine.\n")
     if cache:
         sys.stderr.write(f"[tokentrim] local response cache ON ({cache.dir}): identical requests are "
                          "answered from disk. Use for benchmarks/tests only.\n")

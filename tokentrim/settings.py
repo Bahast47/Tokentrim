@@ -6,6 +6,7 @@ import os
 import threading
 from dataclasses import replace
 
+from . import security
 from .core import Config
 
 HOME = os.path.expanduser(os.environ.get("TOKENTRIM_HOME", "~/.tokentrim"))
@@ -22,11 +23,8 @@ def load_saved() -> "Config | None":
 
 
 def save(cfg: Config) -> None:
-    os.makedirs(HOME, exist_ok=True)
-    tmp = CONFIG_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg.to_dict(), f, indent=2)
-    os.replace(tmp, CONFIG_FILE)
+    security.private_dir(HOME)
+    security.write_private(CONFIG_FILE, json.dumps(cfg.to_dict(), indent=2))
 
 
 class LiveConfig:
