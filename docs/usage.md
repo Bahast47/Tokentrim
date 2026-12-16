@@ -65,6 +65,24 @@ tokentrim messages request.json > trimmed.json
 tokentrim count somefile.log
 ```
 
+### TokenTrim's own MCP server
+
+`tokentrim mcp-server` makes TokenTrim show up in the agent's MCP list with two tools:
+`tokentrim_show` (get back the full text of a cut output, for agents without a shell) and
+`tokentrim_stats` (the numbers from `tokentrim stats`). `--tools show` offers only the first.
+
+```sh
+claude mcp add tokentrim -- tokentrim mcp-server          # Claude Code
+```
+```jsonc
+// OpenCode (opencode.json)
+{ "mcp": { "servers": { "tokentrim": { "type": "local", "command": ["tokentrim", "mcp-server"], "protocol": "legacy" } } } }
+```
+
+Every MCP tool is described to the model in every request. Measured with exact counts:
+**+85 tokens** per request (`show` only) and **+104** (`show` + `stats`) in Claude Code, **+20** in OpenCode
+(Code Mode loads tool details only when used). Mostly billed at cache-read prices.
+
 ### Exact token counts
 
 By default the savings are estimated (~3.6 characters per token, or tiktoken `cl100k` when installed). The

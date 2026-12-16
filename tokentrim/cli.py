@@ -160,6 +160,16 @@ def cmd_mcp(args) -> int:
     return Wrapper(command, cfg).run()
 
 
+def cmd_mcp_server(args) -> int:
+    from .mcpserver import TOOLS, main as serve_mcp
+    tools = [t.strip() for t in args.tools.split(",") if t.strip()]
+    bad = [t for t in tools if t not in TOOLS]
+    if bad or not tools:
+        sys.stderr.write(f"tokentrim: --tools must be a comma-separated list of: {', '.join(TOOLS)}\n")
+        return 2
+    return serve_mcp(tools)
+
+
 def cmd_ui(args) -> int:
     from .ui import serve
     try:
@@ -191,7 +201,7 @@ def cmd_stats(args) -> int:
               f"  input tokens before: {e['before']:,}\n  input tokens after:  {e['after']:,}\n"
               f"  {_net(e['saved'], e['percent'])}")
         w = e["saved_full_price"]
-        print(f"  worth: {'+' if w < 0 else ''}{abs(w):,} full-price input tokens "
+        print(f"  {'cost' if w < 0 else 'worth'}: {abs(w):,} full-price input tokens "
               f"(cache discounts applied; × your price per input token = money {'lost' if w < 0 else 'saved'})")
     if s["requests_with_usage"]:
         u = s["usage"]
@@ -264,6 +274,11 @@ def main(argv=None) -> int:
     sp.add_argument("command", nargs=argparse.REMAINDER)
     common(sp, default_level=None)
     sp.set_defaults(func=cmd_mcp)
+
+    sp = sub.add_parser("mcp-server", help="TokenTrim's own MCP server (tools: tokentrim_show, tokentrim_stats)")
+    sp.add_argument("--tools", default="show,stats",
+                    help="which tools to offer (default: show,stats). Each tool adds its description to every request")
+    sp.set_defaults(func=cmd_mcp_server)
 
     sp = sub.add_parser("show", help="print a full tool output that TokenTrim shortened (ID from the note)")
     sp.add_argument("id")

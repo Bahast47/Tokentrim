@@ -42,6 +42,23 @@ SHOW_SPEC = {
 _SHELL_NOTE = re.compile(r"`tokentrim show ([0-9a-f]{12})` \(--lines A-B, --grep TEXT\)")
 
 
+def answer_show(msg: dict, log=sys.stderr) -> dict:
+    """JSON-RPC reply to a tokentrim_show tools/call (used by the wrapper and by `tokentrim mcp-server`)."""
+    args = (msg.get("params") or {}).get("arguments") or {}
+    oid = str(args.get("id", "")).strip().strip("`")
+    text = originals.load(oid)
+    if text is None:
+        body, err = f"no saved output with id {oid!r} (originals are kept for 14 days)", True
+    else:
+        try:
+            body, err = originals.render(oid, text, args.get("lines") or None, args.get("grep") or None), False
+        except (ValueError, re.error) as e:
+            body, err = f"tokentrim: {e}", True
+    log.write(f"[tokentrim mcp] {SHOW_TOOL} {oid}{' (not found)' if text is None else ''}\n")
+    log.flush()
+    return {"jsonrpc": "2.0", "id": msg["id"], "result": {"content": [{"type": "text", "text": body}], "isError": err}}
+
+
 class Wrapper:
     def __init__(self, command: "list[str]", cfg_source, log=sys.stderr, show_tool: bool = True):
         self.command = command
@@ -80,21 +97,8 @@ class Wrapper:
         return line
 
     def answer_show(self, msg: dict) -> dict:
-        args = (msg.get("params") or {}).get("arguments") or {}
-        oid = str(args.get("id", "")).strip().strip("`")
-        text = originals.load(oid)
         self.shows += 1
-        if text is None:
-            body, err = f"no saved output with id {oid!r} (originals are kept for 14 days)", True
-        else:
-            try:
-                body, err = originals.render(oid, text, args.get("lines") or None, args.get("grep") or None), False
-            except (ValueError, re.error) as e:
-                body, err = f"tokentrim: {e}", True
-        self.log.write(f"[tokentrim mcp] {SHOW_TOOL} {oid}{' (not found)' if text is None else ''}\n")
-        self.log.flush()
-        return {"jsonrpc": "2.0", "id": msg["id"],
-                "result": {"content": [{"type": "text", "text": body}], "isError": err}}
+        return answer_show(msg, self.log)
 
     # server -> client
     def rewrite_response(self, line: str) -> str:
