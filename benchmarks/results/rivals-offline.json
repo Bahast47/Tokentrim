@@ -1,0 +1,747 @@
+{
+  "tokenizer": "o200k_base (tiktoken)",
+  "rows": [
+    {
+      "case": "build log (ANSI, progress)",
+      "before": 3136,
+      "results": {
+        "tokentrim balanced": {
+          "after": 129,
+          "saved_pct": 95.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 7.0
+        },
+        "sqz": {
+          "after": 1402,
+          "saved_pct": 55.3,
+          "lost": [],
+          "recoverable": null,
+          "ms": 253.2
+        },
+        "squeez": {
+          "after": 710,
+          "saved_pct": 77.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1947.7
+        },
+        "ctxprune": {
+          "after": 1279,
+          "saved_pct": 59.2,
+          "lost": [],
+          "recoverable": null,
+          "ms": 542.8
+        },
+        "tare": {
+          "after": 3137,
+          "saved_pct": -0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 208.6
+        },
+        "llmtrim": {
+          "after": 101,
+          "saved_pct": 96.8,
+          "lost": [
+            "src/api/client.ts:42:17"
+          ],
+          "recoverable": false,
+          "ms": 241.3
+        },
+        "headroom": {
+          "after": 1418,
+          "saved_pct": 54.8,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1744.9
+        }
+      }
+    },
+    {
+      "case": "npm install (progress lines)",
+      "before": 4153,
+      "results": {
+        "tokentrim balanced": {
+          "after": 248,
+          "saved_pct": 94.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 9.8
+        },
+        "sqz": {
+          "after": 3908,
+          "saved_pct": 5.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 416.5
+        },
+        "squeez": {
+          "after": 917,
+          "saved_pct": 77.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 177.7
+        },
+        "ctxprune": {
+          "after": 3611,
+          "saved_pct": 13.1,
+          "lost": [],
+          "recoverable": null,
+          "ms": 207.6
+        },
+        "tare": {
+          "after": 2980,
+          "saved_pct": 28.2,
+          "lost": [],
+          "recoverable": null,
+          "ms": 134.3
+        },
+        "llmtrim": {
+          "after": 704,
+          "saved_pct": 83.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 251.3
+        },
+        "headroom": {
+          "after": 3844,
+          "saved_pct": 7.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1055.4
+        }
+      }
+    },
+    {
+      "case": "pytest, 3000 tests, 1 fail",
+      "before": 52667,
+      "results": {
+        "tokentrim balanced": {
+          "after": 199,
+          "saved_pct": 99.6,
+          "lost": [],
+          "recoverable": null,
+          "ms": 77.0
+        },
+        "sqz": {
+          "after": 52667,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 384.8
+        },
+        "squeez": {
+          "after": 193,
+          "saved_pct": 99.6,
+          "lost": [],
+          "recoverable": null,
+          "ms": 142.8
+        },
+        "ctxprune": {
+          "after": 52667,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 139.5
+        },
+        "tare": {
+          "after": 52668,
+          "saved_pct": -0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 139.4
+        },
+        "llmtrim": {
+          "after": 2287,
+          "saved_pct": 95.7,
+          "lost": [],
+          "recoverable": null,
+          "ms": 229.3
+        },
+        "headroom": {
+          "after": 52667,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1546.5
+        }
+      }
+    },
+    {
+      "case": "API JSON (pretty-printed)",
+      "before": 4474,
+      "results": {
+        "tokentrim balanced": {
+          "after": 359,
+          "saved_pct": 92.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 7.3
+        },
+        "sqz": {
+          "after": 1890,
+          "saved_pct": 57.8,
+          "lost": [],
+          "recoverable": null,
+          "ms": 158.4
+        },
+        "squeez": {
+          "after": 338,
+          "saved_pct": 92.4,
+          "lost": [
+            "user59@example.com"
+          ],
+          "recoverable": false,
+          "ms": 134.3
+        },
+        "ctxprune": {
+          "after": 1775,
+          "saved_pct": 60.3,
+          "lost": [],
+          "recoverable": null,
+          "ms": 154.6
+        },
+        "tare": {
+          "after": 2068,
+          "saved_pct": 53.8,
+          "lost": [],
+          "recoverable": null,
+          "ms": 136.2
+        },
+        "llmtrim": {
+          "after": 806,
+          "saved_pct": 82.0,
+          "lost": [
+            "user59@example.com"
+          ],
+          "recoverable": false,
+          "ms": 163.9
+        },
+        "headroom": {
+          "after": 1725,
+          "saved_pct": 61.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1451.6
+        }
+      }
+    },
+    {
+      "case": "docker build log",
+      "before": 6840,
+      "results": {
+        "tokentrim balanced": {
+          "after": 157,
+          "saved_pct": 97.7,
+          "lost": [],
+          "recoverable": null,
+          "ms": 22.7
+        },
+        "sqz": {
+          "after": 3288,
+          "saved_pct": 51.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 197.7
+        },
+        "squeez": {
+          "after": 301,
+          "saved_pct": 95.6,
+          "lost": [],
+          "recoverable": null,
+          "ms": 162.4
+        },
+        "ctxprune": {
+          "after": 6840,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 120.9
+        },
+        "tare": {
+          "after": 6841,
+          "saved_pct": -0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 136.9
+        },
+        "llmtrim": {
+          "after": 531,
+          "saved_pct": 92.2,
+          "lost": [],
+          "recoverable": null,
+          "ms": 170.6
+        },
+        "headroom": {
+          "after": 6840,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1313.5
+        }
+      }
+    },
+    {
+      "case": "stack trace (recursion)",
+      "before": 7556,
+      "results": {
+        "tokentrim balanced": {
+          "after": 92,
+          "saved_pct": 98.8,
+          "lost": [],
+          "recoverable": null,
+          "ms": 2.0
+        },
+        "sqz": {
+          "after": 7556,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 140.2
+        },
+        "squeez": {
+          "after": 621,
+          "saved_pct": 91.8,
+          "lost": [
+            "RecursionError",
+            "line 38"
+          ],
+          "recoverable": false,
+          "ms": 136.7
+        },
+        "ctxprune": {
+          "after": 7556,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 118.8
+        },
+        "tare": {
+          "after": 7557,
+          "saved_pct": -0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 141.7
+        },
+        "llmtrim": {
+          "after": 42,
+          "saved_pct": 99.4,
+          "lost": [
+            "line 38"
+          ],
+          "recoverable": false,
+          "ms": 163.1
+        },
+        "headroom": {
+          "after": 7556,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1306.0
+        }
+      }
+    },
+    {
+      "case": "kubectl get pods",
+      "before": 4020,
+      "results": {
+        "tokentrim balanced": {
+          "after": 185,
+          "saved_pct": 95.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 8.3
+        },
+        "sqz": {
+          "after": 4020,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 145.6
+        },
+        "squeez": {
+          "after": 2659,
+          "saved_pct": 33.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 127.3
+        },
+        "ctxprune": {
+          "after": 3439,
+          "saved_pct": 14.5,
+          "lost": [],
+          "recoverable": null,
+          "ms": 127.5
+        },
+        "tare": {
+          "after": 2475,
+          "saved_pct": 38.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 135.6
+        },
+        "llmtrim": {
+          "after": 2738,
+          "saved_pct": 31.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 174.6
+        },
+        "headroom": {
+          "after": 4020,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1002.9
+        }
+      }
+    },
+    {
+      "case": "CSV export (400 rows)",
+      "before": 9751,
+      "results": {
+        "tokentrim balanced": {
+          "after": 344,
+          "saved_pct": 96.5,
+          "lost": [],
+          "recoverable": null,
+          "ms": 17.0
+        },
+        "sqz": {
+          "after": 5125,
+          "saved_pct": 47.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 154.3
+        },
+        "squeez": {
+          "after": 1217,
+          "saved_pct": 87.5,
+          "lost": [
+            "refunded"
+          ],
+          "recoverable": false,
+          "ms": 138.7
+        },
+        "ctxprune": {
+          "after": 9751,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 107.2
+        },
+        "tare": {
+          "after": 9752,
+          "saved_pct": -0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 141.1
+        },
+        "llmtrim": {
+          "after": 9751,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 150.6
+        },
+        "headroom": {
+          "after": 9751,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1204.0
+        }
+      }
+    },
+    {
+      "case": "grep -rn across a project",
+      "before": 4829,
+      "results": {
+        "tokentrim balanced": {
+          "after": 223,
+          "saved_pct": 95.4,
+          "lost": [],
+          "recoverable": null,
+          "ms": 18.4
+        },
+        "sqz": {
+          "after": 2743,
+          "saved_pct": 43.2,
+          "lost": [
+            "useAuth.ts:12"
+          ],
+          "recoverable": true,
+          "ms": 145.0
+        },
+        "squeez": {
+          "after": 3647,
+          "saved_pct": 24.5,
+          "lost": [
+            "useAuth.ts:12"
+          ],
+          "recoverable": false,
+          "ms": 115.1
+        },
+        "ctxprune": {
+          "after": 4829,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 107.6
+        },
+        "tare": {
+          "after": 3902,
+          "saved_pct": 19.2,
+          "lost": [],
+          "recoverable": null,
+          "ms": 125.3
+        },
+        "llmtrim": {
+          "after": 537,
+          "saved_pct": 88.9,
+          "lost": [
+            "Item39.tsx"
+          ],
+          "recoverable": false,
+          "ms": 155.1
+        },
+        "headroom": {
+          "after": 3575,
+          "saved_pct": 26.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 952.3
+        }
+      }
+    },
+    {
+      "case": "Java stack trace",
+      "before": 1656,
+      "results": {
+        "tokentrim balanced": {
+          "after": 162,
+          "saved_pct": 90.2,
+          "lost": [],
+          "recoverable": null,
+          "ms": 6.7
+        },
+        "sqz": {
+          "after": 1656,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 125.4
+        },
+        "squeez": {
+          "after": 1656,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 133.6
+        },
+        "ctxprune": {
+          "after": 1656,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 105.9
+        },
+        "tare": {
+          "after": 1656,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 120.3
+        },
+        "llmtrim": {
+          "after": 333,
+          "saved_pct": 79.9,
+          "lost": [
+            "customer_id"
+          ],
+          "recoverable": false,
+          "ms": 142.5
+        },
+        "headroom": {
+          "after": 168,
+          "saved_pct": 89.9,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1236.0
+        }
+      }
+    },
+    {
+      "case": "git diff (12 hunks)",
+      "before": 981,
+      "results": {
+        "tokentrim balanced": {
+          "after": 981,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 4.0
+        },
+        "sqz": {
+          "after": 981,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 138.3
+        },
+        "squeez": {
+          "after": 638,
+          "saved_pct": 35.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 119.0
+        },
+        "ctxprune": {
+          "after": 981,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 126.3
+        },
+        "tare": {
+          "after": 981,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 123.7
+        },
+        "llmtrim": {
+          "after": 68,
+          "saved_pct": 93.1,
+          "lost": [
+            "rounding=True",
+            "handler_11"
+          ],
+          "recoverable": false,
+          "ms": 140.3
+        },
+        "headroom": {
+          "after": 960,
+          "saved_pct": 2.1,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1019.1
+        }
+      }
+    },
+    {
+      "case": "source file (dense code)",
+      "before": 2508,
+      "results": {
+        "tokentrim balanced": {
+          "after": 2507,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 9.8
+        },
+        "sqz": {
+          "after": 1252,
+          "saved_pct": 50.1,
+          "lost": [
+            "weight d67d"
+          ],
+          "recoverable": true,
+          "ms": 137.6
+        },
+        "squeez": {
+          "after": 389,
+          "saved_pct": 84.5,
+          "lost": [
+            "class Model39",
+            "weight d67d"
+          ],
+          "recoverable": false,
+          "ms": 123.4
+        },
+        "ctxprune": {
+          "after": 2508,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 106.6
+        },
+        "tare": {
+          "after": 2508,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 129.8
+        },
+        "llmtrim": {
+          "after": 373,
+          "saved_pct": 85.1,
+          "lost": [
+            "class Model39"
+          ],
+          "recoverable": false,
+          "ms": 161.1
+        },
+        "headroom": {
+          "after": 2508,
+          "saved_pct": 0.0,
+          "lost": [],
+          "recoverable": null,
+          "ms": 1212.7
+        }
+      }
+    }
+  ],
+  "totals": {
+    "tokentrim balanced": {
+      "after": 5586,
+      "lost": 0,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 189.87602899999854
+    },
+    "sqz": {
+      "after": 86488,
+      "lost": 0,
+      "recoverable": 2,
+      "errors": 0,
+      "ms": 2396.9172920000037
+    },
+    "squeez": {
+      "after": 13286,
+      "lost": 7,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 3458.65883499999
+    },
+    "ctxprune": {
+      "after": 96892,
+      "lost": 0,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 1965.1209329999967
+    },
+    "tare": {
+      "after": 96525,
+      "lost": 0,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 1672.7431600000075
+    },
+    "llmtrim": {
+      "after": 18271,
+      "lost": 8,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 2143.806736000004
+    },
+    "headroom": {
+      "after": 95032,
+      "lost": 0,
+      "recoverable": 0,
+      "errors": 0,
+      "ms": 15044.818968
+    }
+  }
+}
