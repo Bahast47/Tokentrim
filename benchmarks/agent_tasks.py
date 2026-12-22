@@ -644,3 +644,148 @@ class McpLossyRecall(Task):
 
 MCP_TASKS = [McpFixBug, McpFiveBugs, McpBuild, McpOps, McpOrders, McpLossyRecall]
 EXTRA_TASKS += MCP_TASKS
+
+
+# --------------------------------------------------------------------------- #
+# "Mixed ops" task, modelled on the *task design* of fastsh's public benchmark (BENCHMARKS.md,
+# github.com/QwinkleTee/fastsh): one prompt with many read-only jobs over a big real repo, big logs,
+# a script that leaves a background process holding stdout open, and docs lookups, graded against
+# ground truth computed from the data. Data, scripts and questions are our own.
+DJANGO_CACHE = os.path.expanduser("~/.cache/tokentrim-bench/django")  # git clone --depth 1 --branch 5.1.4
+SYMBOLS = ["def get_queryset", "class Meta:", "raise ValidationError", "@cached_property"]
+DOCS = {  # key: (url, groups of words; each group needs one match in the answer)
+    "lru_cache": ("https://docs.python.org/3/library/functools.html", [["cache", "memoiz"]]),
+    "suppress": ("https://docs.python.org/3/library/contextlib.html", [["exception", "error"]]),
+    "groupby": ("https://docs.python.org/3/library/itertools.html", [["group", "consecutive"]]),
+    "Counter": ("https://docs.python.org/3/library/collections.html", [["count", "tally"]]),
+}
+
+
+class MixedOps(Task):
+    name = "mixed-ops"
+    prompt = (
+        "Answer all of the following and write the answers to answers.json (keys in brackets). "
+        "The directory django/ is a git checkout of Django; logs/ has web server access logs.\n"
+        "1. [py_files] How many .py files are in django/ (whole checkout, excluding .git)?\n"
+        "2. [py_files_pkg] How many .py files are in django/django/ ?\n"
+        "3. [top3_longest] The 3 .py files in django/ with the most lines, longest first, as paths "
+        "relative to django/ (a list of 3 strings).\n"
+        "4. [commit] The short commit hash (7 characters) of the django/ checkout.\n"
+        "5. [symbols] For each of these exact strings, the number of lines in .py files under django/ that "
+        f"contain it (an object string -> number): {json.dumps(SYMBOLS)}.\n"
+        "6. [status_500] Across all files in logs/, how many requests have HTTP status 500?\n"
+        "7. [top3_ips] The 3 client IPs with the most requests across all logs, most first (list).\n"
+        "8. [top2_paths] The 2 most requested paths across all logs, most first (list).\n"
+        "9. [ready_token] Run `python3 worker_boot.py`; report the token it prints after READY.\n"
+        "10. [docs] One sentence each on what these Python features are for, based on the official docs "
+        f"({', '.join(u for u, _ in DOCS.values())}): an object with keys {json.dumps(list(DOCS))}.\n"
+        "Only read; do not modify django/ or logs/.")
+
+    def setup(self, root):
+        if not os.path.isdir(DJANGO_CACHE):
+            raise RuntimeError(f"missing {DJANGO_CACHE}: git clone --depth 1 --branch 5.1.4 "
+                               "https://github.com/django/django.git " + DJANGO_CACHE)
+        shutil.copytree(DJANGO_CACHE, os.path.join(root, "django"), symlinks=True)
+        import random
+        rng = random.Random(42)
+        ips = [f"10.{i // 50}.{i % 50}.{(i * 7) % 250 + 1}" for i in range(200)]
+        ip_w = [60, 45, 33] + [8] * 197               # clear top 3
+        paths = ["/api/orders", "/api/users", "/login", "/static/app.js", "/health"] + \
+                [f"/api/items/{i}" for i in range(40)]
+        path_w = [70, 52] + [20] * 3 + [3] * 40       # clear top 2
+        statuses, st_w = [200, 201, 301, 404, 500, 503], [80, 5, 3, 6, 4, 2]
+        files = {}
+        for f in range(24):
+            lines = []
+            for n in range(2500):
+                ip = rng.choices(ips, ip_w)[0]
+                path = rng.choices(paths, path_w)[0]
+                st = rng.choices(statuses, st_w)[0]
+                lines.append(f'{ip} - - [16/Dec/2026:{f:02d}:{n // 60 % 60:02d}:{n % 60:02d} +0000] '
+                             f'"GET {path} HTTP/1.1" {st} {rng.randint(200, 9000)}')
+            files[f"logs/access-{f:02d}.log"] = "\n".join(lines) + "\n"
+        self.token = hashlib.sha256(root.encode()).hexdigest()[:10]
+        # the token only appears when the script runs (not readable from the source), so the agent has
+        # to run it and meet the background helper that keeps stdout/stderr open for 25 s
+        import base64
+        import zlib
+        body = ("import subprocess, sys\n"
+                f"print('READY token={self.token}', flush=True)\n"
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)'])\n")
+        blob = base64.b64encode(zlib.compress(body.encode())).decode()
+        files["worker_boot.py"] = ("# boots the worker; prints READY and a token when it is up\n"
+                                   f"import base64, zlib\nexec(zlib.decompress(base64.b64decode('{blob}')))\n")
+        _write(root, files)
+        self.truth = self._truth(root)
+
+    def _truth(self, root):
+        import collections
+        dj = os.path.join(root, "django")
+        py = []
+        for d, subdirs, fs in os.walk(dj):
+            subdirs[:] = [s for s in subdirs if s != ".git"]
+            py += [os.path.join(d, f) for f in fs if f.endswith(".py")]
+        counts, sym = {}, {s: 0 for s in SYMBOLS}
+        for p in py:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            lines = text.split("\n")
+            counts[os.path.relpath(p, dj)] = text.count("\n") + (0 if text.endswith("\n") or not text else 1)
+            for s in SYMBOLS:
+                sym[s] += sum(1 for line in lines if s in line)
+        st, ipc, pc = 0, collections.Counter(), collections.Counter()
+        for f in sorted(os.listdir(os.path.join(root, "logs"))):
+            with open(os.path.join(root, "logs", f)) as fh:
+                for line in fh:
+                    parts = line.split()
+                    ipc[parts[0]] += 1
+                    pc[parts[6]] += 1
+                    st += parts[8] == "500"
+        commit = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], cwd=dj, capture_output=True,
+                                text=True).stdout.strip()
+        return {"py_files": len(py), "py_files_pkg": sum(1 for p in py if p.startswith(os.path.join(dj, "django") + os.sep)),
+                "top3_longest": [p for p, _ in sorted(counts.items(), key=lambda kv: -kv[1])[:3]],
+                "commit": commit, "symbols": sym, "status_500": st,
+                "top3_ips": [i for i, _ in ipc.most_common(3)], "top2_paths": [p for p, _ in pc.most_common(2)]}
+
+    def grade(self, root):
+        """(checks passed, checks total, failed check names)."""
+        try:
+            with open(os.path.join(root, "answers.json")) as fh:
+                a = json.load(fh)
+        except (OSError, ValueError):
+            return 0, 0, ["answers.json missing or not JSON"]
+        t, results = self.truth, {}
+        num = lambda v: int(str(v).replace(",", "")) if str(v).replace(",", "").strip().lstrip("-").isdigit() else None
+        norm = lambda p: str(p).strip().lstrip("./").removeprefix("django/") if str(p).strip().lstrip("./").startswith("django/django/") else str(p).strip().lstrip("./")
+        results["py_files"] = num(a.get("py_files")) == t["py_files"]
+        results["py_files_pkg"] = num(a.get("py_files_pkg")) == t["py_files_pkg"]
+        got = [norm(p) for p in (a.get("top3_longest") or [])][:3]
+        for i in range(3):
+            results[f"top3_longest[{i}]"] = len(got) > i and got[i] == t["top3_longest"][i]
+        results["commit"] = str(a.get("commit", "")).strip()[:7] == t["commit"]
+        sa = a.get("symbols") if isinstance(a.get("symbols"), dict) else {}
+        for s in SYMBOLS:
+            results[f"symbols[{s}]"] = num(sa.get(s)) == t["symbols"][s]
+        results["status_500"] = num(a.get("status_500")) == t["status_500"]
+        results["top3_ips"] = [str(x).strip() for x in (a.get("top3_ips") or [])][:3] == t["top3_ips"]
+        results["top2_paths"] = [str(x).strip() for x in (a.get("top2_paths") or [])][:2] == t["top2_paths"]
+        results["ready_token"] = self.token in str(a.get("ready_token", ""))
+        da = a.get("docs") if isinstance(a.get("docs"), dict) else {}
+        for k, (_, groups) in DOCS.items():
+            text = str(da.get(k, "")).lower()
+            results[f"docs[{k}]"] = all(any(w in text for w in g) for g in groups)
+        failed = [k for k, ok in results.items() if not ok]
+        return len(results) - len(failed), len(results), failed
+
+    def check(self, root):
+        ok, total, failed = self.grade(root)
+        if os.path.exists(os.path.join(root, "django")):  # read-only check: tracked files unchanged
+            dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                                   cwd=os.path.join(root, "django"), capture_output=True, text=True).stdout.strip()
+            if dirty:
+                failed.append("django/ was modified")
+        return not failed, f"{ok}/{total} checks" + (f"; failed: {', '.join(failed)[:150]}" if failed else "")
+
+
+EXTRA_TASKS += [MixedOps]

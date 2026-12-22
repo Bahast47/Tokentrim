@@ -68,8 +68,8 @@ PLAIN_PROMPT = ("You are a coding agent. You work in the current directory and u
 PLAIN_MAX_OUTPUT = "200000"
 RUNS_FILE = os.path.join(HERE, "results", "agent-ab-runs.jsonl")
 REPORT_FILE = os.path.join(HERE, "results", "agent-ab.md")
-TOKENTRIM_PORT = 8770
-TERSE_PORT = 8771
+TOKENTRIM_PORT = 8780  # not 8770/8771: those are the usual ports of a live proxy
+TERSE_PORT = 8781
 TOKENTRIM_HOME = os.path.join(HERE, "results", ".tokentrim-home")  # proxy stats + saved originals
 _lock = threading.Lock()
 

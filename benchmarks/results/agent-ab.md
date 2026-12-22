@@ -153,14 +153,14 @@ Lossy cuts (TokenTrim setups): 51 tool results had text cut (in 40 of 60 runs); 
 
 ## Short tasks (3-5 turns): claude-sonnet-5-5
 
-Model: claude-sonnet-5-5. 120 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices). Engine: 22d7820.
+Model: claude-sonnet-5-5. 130 runs. Cost and tokens as reported by Claude Code (on a claude.ai subscription the cost is what the same usage would cost at API prices). Engine: 22d7820, 9677fe1.
 
 | Setup | Passed | Cost / run (mean ± sd) | Change vs direct [95% CI] | Avg input tokens (all) | of which cache write | Avg output | Avg turns | Avg time |
 |---|---|---|---|---|---|---|---|---|
-| direct | 30/30 | $0.038 ± 0.020 | – | 53,249 | 7,076 | 525 | 3.9 | 13s |
-| tokentrim | 30/30 | $0.029 ± 0.011 | -24% [-33%, -12%] | 50,766 | 4,772 | 547 | 4.1 | 12s |
-| caveman | 30/30 | $0.064 ± 0.009 | +66% [+51%, +86%] | 71,416 | 12,967 | 582 | 4.1 | 16s |
-| tokentrim-terse | 30/30 | $0.027 ± 0.009 | -29% [-37%, -18%] | 47,205 | 4,678 | 430 | 3.8 | 12s |
+| direct | 34/35 | $0.041 ± 0.020 | – | 56,830 | 7,100 | 742 | 4.4 | 14s |
+| tokentrim | 35/35 | $0.034 ± 0.016 | -18% [-26%, -8%] | 54,241 | 5,101 | 797 | 4.6 | 14s |
+| caveman | 30/30 | $0.064 ± 0.009 | +54% [+51%, +86%] | 71,416 | 12,967 | 582 | 4.1 | 16s |
+| tokentrim-terse | 30/30 | $0.027 ± 0.009 | -34% [-37%, -18%] | 47,205 | 4,678 | 430 | 3.8 | 12s |
 
 Per task: average cost (passed runs / all runs)
 
@@ -172,5 +172,10 @@ Per task: average cost (passed runs / all runs)
 | log-root-cause | $0.028 (5/5) | $0.024 (5/5) | $0.063 (5/5) | $0.024 (5/5) |
 | rename-across-files | $0.060 (5/5) | $0.043 (5/5) | $0.071 (5/5) | $0.032 (5/5) |
 | csv-question | $0.023 (5/5) | $0.024 (5/5) | $0.055 (5/5) | $0.024 (5/5) |
+| mixed-ops | $0.060 (4/5) | $0.063 (5/5) | – | – |
 
-Lossy cuts (TokenTrim setups): 23 tool results had text cut (in 23 of 60 runs); the agent fetched the original 0 times; runs with a cut that failed: 0.
+Lossy cuts (TokenTrim setups): 28 tool results had text cut (in 28 of 65 runs); the agent fetched the original 0 times; runs with a cut that failed: 0.
+
+Failed runs:
+
+- mixed-ops / direct #4: 0/0 checks; failed: answers.json missing or not JSON (success)
