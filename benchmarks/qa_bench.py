@@ -52,7 +52,7 @@ MIN_CHARS, MAX_CHARS = 6000, 120_000
 TAKE = {"history": 30, "django": 12, "loghub": 12}
 Q_MODEL, A_MODEL, J_MODEL = "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-5-5"
 TOOLS = ["original", "tokentrim", "caveman", "rtk", "sqz", "squeez", "ctxprune", "tare", "llmtrim", "headroom"]
-RECOVER = {"tokentrim": r"tokentrim show [0-9a-f]{12}", "caveman": r"caveman (retrieve|recall)|recovery",
+RECOVER = {"tokentrim": r"tokentrim show [0-9a-f]{12}", "tokentrim-before": r"tokentrim show [0-9a-f]{12}", "caveman": r"caveman (retrieve|recall)|recovery",
            "sqz": r"§ref:|sqz expand", "squeez": r"squeez_retrieve", "tare": r"tare_expand"}
 LOGHUB = ["Apache", "Linux", "Mac", "OpenSSH", "Spark", "HDFS", "Hadoop", "Zookeeper", "Android", "HealthApp",
           "Proxifier", "OpenStack", "Thunderbird", "BGL", "HPC", "Windows"]

@@ -1,0 +1,178 @@
+[
+  {
+    "tool": "original",
+    "saved_pct": 0.0,
+    "correct": 48,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        48,
+        48
+      ]
+    },
+    "after": 143315,
+    "before": 143315
+  },
+  {
+    "tool": "tokentrim",
+    "saved_pct": 41.232250636709345,
+    "correct": 44,
+    "n": 48,
+    "recoverable": 1,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        44,
+        48
+      ]
+    },
+    "after": 84223,
+    "before": 143315
+  },
+  {
+    "tool": "tokentrim-before",
+    "saved_pct": 50.08966263126679,
+    "correct": 45,
+    "n": 48,
+    "recoverable": 2,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        45,
+        48
+      ]
+    },
+    "after": 71529,
+    "before": 143315
+  },
+  {
+    "tool": "caveman",
+    "saved_pct": 7.867285350451802,
+    "correct": 43,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        43,
+        48
+      ]
+    },
+    "after": 132040,
+    "before": 143315
+  },
+  {
+    "tool": "rtk",
+    "saved_pct": 98.16976590028958,
+    "correct": 0,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        0,
+        48
+      ]
+    },
+    "after": 2623,
+    "before": 143315
+  },
+  {
+    "tool": "sqz",
+    "saved_pct": 32.056658409796604,
+    "correct": 36,
+    "n": 48,
+    "recoverable": 7,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        36,
+        48
+      ]
+    },
+    "after": 97373,
+    "before": 143315
+  },
+  {
+    "tool": "squeez",
+    "saved_pct": 88.63622091197712,
+    "correct": 24,
+    "n": 48,
+    "recoverable": 2,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        24,
+        48
+      ]
+    },
+    "after": 16286,
+    "before": 143315
+  },
+  {
+    "tool": "ctxprune",
+    "saved_pct": 0.0,
+    "correct": 47,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        47,
+        48
+      ]
+    },
+    "after": 143315,
+    "before": 143315
+  },
+  {
+    "tool": "tare",
+    "saved_pct": -0.0006977636674458361,
+    "correct": 45,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        45,
+        48
+      ]
+    },
+    "after": 143316,
+    "before": 143315
+  },
+  {
+    "tool": "llmtrim",
+    "saved_pct": 84.64571049785438,
+    "correct": 16,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        16,
+        48
+      ]
+    },
+    "after": 22005,
+    "before": 143315
+  },
+  {
+    "tool": "headroom",
+    "saved_pct": 28.226633639186407,
+    "correct": 44,
+    "n": 48,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "fresh": [
+        44,
+        48
+      ]
+    },
+    "after": 102862,
+    "before": 143315
+  }
+]
