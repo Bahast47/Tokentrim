@@ -1,0 +1,242 @@
+[
+  {
+    "tool": "original",
+    "saved_pct": 0.0,
+    "correct": 145,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        86,
+        86
+      ],
+      "django": [
+        24,
+        24
+      ],
+      "loghub": [
+        35,
+        35
+      ]
+    },
+    "after": 527224,
+    "before": 527224
+  },
+  {
+    "tool": "tokentrim",
+    "saved_pct": 65.52433121405703,
+    "correct": 128,
+    "n": 145,
+    "recoverable": 13,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        82,
+        86
+      ],
+      "django": [
+        22,
+        24
+      ],
+      "loghub": [
+        24,
+        35
+      ]
+    },
+    "after": 181764,
+    "before": 527224
+  },
+  {
+    "tool": "caveman",
+    "saved_pct": 41.43703625024657,
+    "correct": 119,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        72,
+        86
+      ],
+      "django": [
+        21,
+        24
+      ],
+      "loghub": [
+        26,
+        35
+      ]
+    },
+    "after": 308758,
+    "before": 527224
+  },
+  {
+    "tool": "rtk",
+    "saved_pct": 98.54938318437704,
+    "correct": 4,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        0,
+        86
+      ],
+      "django": [
+        3,
+        24
+      ],
+      "loghub": [
+        1,
+        35
+      ]
+    },
+    "after": 7648,
+    "before": 527224
+  },
+  {
+    "tool": "sqz",
+    "saved_pct": 35.89062713381789,
+    "correct": 129,
+    "n": 145,
+    "recoverable": 4,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        79,
+        86
+      ],
+      "django": [
+        20,
+        24
+      ],
+      "loghub": [
+        30,
+        35
+      ]
+    },
+    "after": 338000,
+    "before": 527224
+  },
+  {
+    "tool": "squeez",
+    "saved_pct": 79.99711697494803,
+    "correct": 84,
+    "n": 145,
+    "recoverable": 9,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        63,
+        86
+      ],
+      "django": [
+        11,
+        24
+      ],
+      "loghub": [
+        10,
+        35
+      ]
+    },
+    "after": 105460,
+    "before": 527224
+  },
+  {
+    "tool": "ctxprune",
+    "saved_pct": 0.03357206803939123,
+    "correct": 138,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        84,
+        86
+      ],
+      "django": [
+        21,
+        24
+      ],
+      "loghub": [
+        33,
+        35
+      ]
+    },
+    "after": 527047,
+    "before": 527224
+  },
+  {
+    "tool": "tare",
+    "saved_pct": 3.2614220900414246,
+    "correct": 140,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        85,
+        86
+      ],
+      "django": [
+        24,
+        24
+      ],
+      "loghub": [
+        31,
+        35
+      ]
+    },
+    "after": 510029,
+    "before": 527224
+  },
+  {
+    "tool": "llmtrim",
+    "saved_pct": 82.84732864968211,
+    "correct": 57,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        39,
+        86
+      ],
+      "django": [
+        8,
+        24
+      ],
+      "loghub": [
+        10,
+        35
+      ]
+    },
+    "after": 90433,
+    "before": 527224
+  },
+  {
+    "tool": "headroom",
+    "saved_pct": 19.75289440541402,
+    "correct": 139,
+    "n": 145,
+    "recoverable": 0,
+    "errors": 0,
+    "per_source": {
+      "history": [
+        85,
+        86
+      ],
+      "django": [
+        23,
+        24
+      ],
+      "loghub": [
+        31,
+        35
+      ]
+    },
+    "after": 423082,
+    "before": 527224
+  }
+]
